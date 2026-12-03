@@ -1,13 +1,14 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
+const { findProfiles } = require("../lib/hub-directory");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, rpc
 } = require("../lib/hub-auth");
 
 const reads = new Set(["session", "users", "launch", "authorize"]);
-const writes = new Set(["login", "logout", "activate", "reset", "create", "issue-code", "update-access", "exchange", "introspect"]);
+const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "exchange", "introspect"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const appViews = { avera: ["integracoes"], nezva: ["acessos"], lyvra: ["integracoes"] };
 const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos", "aprovacoes"];
@@ -142,6 +143,11 @@ module.exports = async function hub(req, res) {
     const session = sessionHash(req);
     if (action === "session") return res.json({ user: withAvailability(await rpc("session", { tokenHash: session }), configs) });
     if (action === "users") return res.json({ users: await rpc("users", { sessionHash: session }) });
+    if (action === "profiles") {
+      const actor = await rpc("session", { tokenHash: session });
+      if (!actor?.isSupport) reject(403, "Somente o suporte pode consultar o diretório.");
+      return res.json({ profiles: await findProfiles(configs, body) });
+    }
     const ticketId = body.ticketId;
     if (!uuidPattern.test(ticketId || "")) reject(400, "Informe o chamado aprovado.");
     const data = { sessionHash: session, ticketId, username: username(body.username) };

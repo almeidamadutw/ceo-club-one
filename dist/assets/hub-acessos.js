@@ -34,44 +34,108 @@ function button(text, className = "secondary") {
   return Object.assign(element("button",className,text),{type:"button"});
 }
 
+const uuidFieldPattern = uuid.source.slice(1,-1).replaceAll("a-f","a-fA-F");
+const splitUnits = value => [...new Set(value.split(",").map(unit=>unit.trim()).filter(Boolean))];
 const commonUnits = {sorocaba:"Sorocaba",salto:"Salto",mentoria:"Mentoria",outra:"Outra unidade"};
 const fixedUnits = {central:["salto","sorocaba","mentoria","outra"],mentoria:["mentoria"]};
+const directoryApps = new Set(["avera","nezva","lyvra","sterya","re-human"]);
+function unitLabel(unit) {
+  return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
+}
+
 function makePicker(onSelected, central) {
-  if (!central?.ready || !central.origin) return null;
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label","Selecionar perfil do sistema");
-  const row = element("div","actions");
   const title = element("h2","","Selecionar perfil");
-  const units = select("unidade",[["salto","Salto"],["sorocaba","Sorocaba"],["mentoria","Mentoria"],["outra","Outra unidade"]]);
   const close = button("Fechar");
+  const header = element("div","picker-heading");
+  header.append(title,close);
+  const form = element("form","form-stack");
+  const units = select("unidade",[["salto","Salto"],["sorocaba","Sorocaba"]]);
+  const search = input("busca",{type:"search",required:true,minLength:2,maxLength:80,placeholder:"Nome do colaborador"});
+  const controls = element("div","fields");
+  const submit = button("Buscar");
+  submit.type = "submit";
+  controls.append(label("Unidade",units),label("Nome no aplicativo",search));
+  const status = element("p","hint");
+  status.setAttribute("role","status");
+  const results = element("div","profile-results");
+  form.append(controls,submit,status,results);
   const frame = document.createElement("iframe");
   frame.title = "Perfis cadastrados na Central";
   frame.referrerPolicy = "no-referrer";
-  row.append(title,label("Unidade",units),close);
-  dialog.append(row,frame);
+  dialog.append(header,form,frame);
   let selectedApp = "";
-  function reload() {
-    const system = selectedApp === "central" ? "cc-one" : selectedApp === "lyvra" ? "lyrva" : selectedApp;
-    const query = new URLSearchParams({action:"launch",app:"central",view:"gerenciar-acessos",sistema:system,unidade:units.value});
-    frame.src = "/api/hub?" + query;
+  let sequence = 0;
+
+  function clearResults() {
+    sequence++;
+    results.replaceChildren();
+    status.textContent = "";
+    submit.disabled = false;
   }
-  units.onchange = reload;
+  units.onchange = search.oninput = clearResults;
   close.onclick = () => dialog.close();
-  dialog.addEventListener("close",() => { selectedApp = ""; frame.src = "about:blank"; });
+  dialog.addEventListener("close",() => {
+    selectedApp = "";
+    clearResults();
+    frame.src = "about:blank";
+  });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!directoryApps.has(selectedApp) || submit.disabled) return;
+    clearResults();
+    const query = search.value.trim();
+    if (query.length < 2) {status.textContent = "Digite ao menos duas letras do nome."; return;}
+    const request = sequence;
+    const id = selectedApp;
+    submit.disabled = true;
+    status.textContent = "Buscando perfis…";
+    try {
+      const data = await api("profiles",{app:id,search:query,unit:units.value});
+      if (request !== sequence || !dialog.open) return;
+      const profiles = data.profiles.filter(profile =>
+        uuid.test(profile?.subject || "") && typeof profile.name === "string" && applications[id].roles.includes(profile.role) &&
+        Array.isArray(profile.units) && profile.units.length && profile.units.every(unit => typeof unit === "string" && unit.trim())
+      ).sort((a,b)=>alphabetical(a.name,b.name)||alphabetical(a.subject,b.subject));
+      status.textContent = profiles.length ? "Confira o perfil e as unidades antes de selecionar." : "Nenhum perfil encontrado para esse nome e unidade.";
+      for (const profile of profiles) {
+        const item = button("","profile-choice");
+        item.append(element("strong","",profile.name),element("span","hint",(roleNames[profile.role] || profile.role)+" · "+profile.units.map(unitLabel).join(", ")));
+        if (profiles.some(other=>other!==profile&&other.name===profile.name)) item.append(element("small","hint","ID · "+profile.subject));
+        item.onclick = () => {onSelected(id,profile);dialog.close();};
+        results.append(item);
+      }
+    } catch (error) {
+      if (request === sequence && dialog.open) status.textContent = error.message;
+    } finally {
+      if (request === sequence) submit.disabled = false;
+    }
+  };
   window.addEventListener("message", event => {
-    if (!dialog.open || event.source !== frame.contentWindow || event.origin !== central.origin) return;
+    if (!dialog.open || directoryApps.has(selectedApp) || event.source !== frame.contentWindow || event.origin !== central?.origin) return;
     const value = event.data;
-    if (value?.type !== "ceoclubhub:profile" || (value.app === "lyrva" ? "lyvra" : value.app) !== selectedApp || !uuid.test(value.subject || "")) return;
-    if (typeof value.name !== "string" || typeof value.role !== "string" || typeof value.unit !== "string") return;
-    onSelected(selectedApp,{subject:value.subject, name:value.name.slice(0,120), role:value.role, unit:value.unit.slice(0,100)});
+    if (value?.type !== "ceoclubhub:profile" || value.app !== selectedApp || !uuid.test(value.subject || "")) return;
+    if (typeof value.name !== "string" || !applications[selectedApp]?.roles.includes(value.role)) return;
+    onSelected(selectedApp,{subject:value.subject, name:value.name.slice(0,120), role:value.role, units:fixedUnits[selectedApp]});
     dialog.close();
   });
-  return {dialog,open(id) {
+  return {dialog,available:id=>directoryApps.has(id)||Boolean(central?.ready&&central.origin),open(id,initialUnit) {
     selectedApp = id;
+    const isDirectory = directoryApps.has(id);
     title.textContent = "Perfil · " + applications[id].name;
-    units.value = (id === "central" || id === "mentoria") ? "mentoria" : "salto";
-    reload();
+    frame.hidden = isDirectory;
+    form.hidden = !isDirectory;
+    clearResults();
+    if (isDirectory) {
+      search.value = "";
+      units.value = /sorocaba$/i.test(initialUnit || "") ? "sorocaba" : "salto";
+    } else {
+      const query = new URLSearchParams({action:"launch",app:"central",view:"gerenciar-acessos",sistema:id==="central"?"cc-one":"mentoria",unidade:"mentoria"});
+      frame.src = "/api/hub?" + query;
+    }
     dialog.showModal();
+    if (isDirectory) search.focus();
   }};
 }
 
@@ -102,12 +166,11 @@ export async function showAccess(parent, params, central) {
     row.subject.value = value.subject;
     row.picked.textContent = value.name;
     if (applications[app].roles.includes(value.role)) row.role.value = value.role;
-    const existingUnits = row.units.value.split(",").map(x=>x.trim()).filter(Boolean);
-    if (value.unit && !existingUnits.includes(value.unit)) existingUnits.push(value.unit);
-    row.units.value = (fixedUnits[app] || existingUnits).join(", ");
+    row.units.value = [...new Set(value.units)].join(", ");
     row.syncChecks();
+    row.update();
   },central);
-  if (picker) parent.append(picker.dialog);
+  parent.append(picker.dialog);
   const grantHeading = element("div");
   grantHeading.append(element("h2","","Aplicativos e unidades"),element("p","hint","Você pode criar a conta agora e vincular os aplicativos depois."));
   for (const id of Object.keys(applications).sort((a,b)=>alphabetical(applications[a].name,applications[b].name))) {
@@ -115,9 +178,12 @@ export async function showAccess(parent, params, central) {
     const wrapper = element("div","grant");
     const [toggleLabel,toggle] = check(app.name);
     const details = element("div","grant-details");
+    const mode = select("vinculo",[["existing","Vincular perfil existente"],["new","Novo perfil neste aplicativo"]]);
+    const modeField = label("Vínculo com o aplicativo",mode);
+    details.append(modeField);
     const role = select("role",[["","Selecione"],...app.roles.map(id=>[id,roleNames[id] || id.charAt(0).toUpperCase()+id.slice(1)])]);
     role.required = true;
-    const subject = input("subject",{required:true,pattern:uuid.source.slice(1,-1),maxLength:36,placeholder:"ID do perfil"});
+    const subject = input("subject",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID do perfil"});
     const units = input("units",{required:true,maxLength:1500,placeholder:"Unidades separadas por vírgula"});
     const defaultUnits = fixedUnits[id];
     const unitChecks = new Map();
@@ -126,10 +192,11 @@ export async function showAccess(parent, params, central) {
       units.readOnly = true;
       units.value = defaultUnits.join(", ");
       unitOptions.append(element("p","hint",id === "central" ? "A Central atende todas as unidades. Solicitantes consultam apenas seus próprios chamados." : "Este perfil pertence à unidade Mentoria."));
-    } else if (id === "re-human") {
-      for (const unit of ["salto","sorocaba"]) {
-        const [field,box] = check(commonUnits[unit]);
-        box.onchange = () => {units.value = [...unitChecks].filter(([,box]) => box.checked).map(([unit])=>unit).join(", ");};
+    } else if (id === "re-human" || id === "avera" || id === "nezva") {
+      for (const city of ["salto","sorocaba"]) {
+        const unit = id === "re-human" ? city : "casal-odonto-" + city;
+        const [field,box] = check(commonUnits[city]);
+        box.onchange = () => {units.value = [...unitChecks].filter(([,box]) => box.checked).map(([unit])=>unit).join(", "); validateUnits();};
         unitChecks.set(unit,box);
         unitOptions.append(field);
       }
@@ -138,28 +205,63 @@ export async function showAccess(parent, params, central) {
       const assigned = units.value.split(",").map(x=>x.trim());
       for (const [unit,box] of unitChecks) box.checked = assigned.includes(unit);
     }
-    units.oninput = syncChecks;
+    const validateUnits = () => {
+      const count = splitUnits(units.value).length;
+      const onlyOne = mode.value === "new" && ((id === "re-human" && role.value === "colaborador") || (id === "avera" && role.value === "member"));
+      units.setCustomValidity(onlyOne && count !== 1 ? "Selecione uma única unidade para este perfil." : "");
+    };
+    units.oninput = () => {syncChecks(); validateUnits();};
     const picked = element("p","hint");
     const grantFields = element("div","fields");
     grantFields.append(label("Perfil de acesso",role),label("Unidades liberadas",units));
     const manual = document.createElement("details");
     manual.append(element("summary","","Identificador no sistema de origem"),label("ID do perfil",subject));
     subject.addEventListener("invalid",() => {manual.open = true;});
-    if (picker) {
+    const existingFields = element("div","grant-details");
+    if (picker.available(id)) {
       const pick = button("Selecionar perfil no sistema");
-      pick.onclick = () => picker.open(id);
-      details.append(pick,picked);
+      pick.onclick = () => picker.open(id,splitUnits(units.value)[0]);
+      existingFields.append(pick,picked);
     } else manual.open = true;
-    details.append(grantFields,unitOptions,manual);
+    existingFields.append(manual);
+    const extraFields = element("div","fields");
+    const area = select("area",[["","Selecione"],["collections","Cobranças"],["invoices","Notas fiscais"],["reminders","Lembretes"]]);
+    const tenant = input("tenantId",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID da clínica no STERYA"});
+    const lab = input("laboratoryId",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID do laboratório no STERYA"});
+    const areaField = label("Área do financeiro",area);
+    const tenantField = label("Clínica no STERYA",tenant);
+    const labField = label("Laboratório vinculado",lab);
+    area.required = true;
+    if (id === "lyvra") extraFields.append(areaField);
+    if (id === "sterya") extraFields.append(tenantField,labField);
+    details.append(existingFields,grantFields,unitOptions,extraFields);
     const update = () => {
-      details.hidden = !toggle.checked;
-      details.querySelectorAll("input,select,button").forEach(el => {el.disabled = !toggle.checked;});
+      const linked = toggle.checked;
+      const isNew = mode.value === "new";
+      details.hidden = !linked;
+      details.querySelectorAll("input,select,button").forEach(control => {control.disabled = !linked;});
+      mode.disabled = !linked || Boolean(mode.dataset.saved);
+      existingFields.hidden = isNew;
+      existingFields.querySelectorAll("input,button").forEach(control => {control.disabled = !linked || isNew;});
+      for (const opt of role.options) {
+        opt.disabled = isNew && ((id === "central" && opt.value !== "" && opt.value !== "requester") || (id === "mentoria" && opt.value === "suporte"));
+      }
+      if (role.selectedOptions[0]?.disabled) role.value = "";
+      if (id === "central" && isNew) role.value = "requester";
+      const showArea = linked && isNew && id === "lyvra" && role.value === "membro";
+      const showTenant = linked && isNew && id === "sterya";
+      const showLab = showTenant && role.value === "laboratorio";
+      areaField.hidden = area.disabled = !showArea;
+      tenantField.hidden = tenant.disabled = !showTenant;
+      labField.hidden = lab.disabled = !showLab;
+      extraFields.hidden = !showArea && !showTenant;
+      validateUnits();
     };
-    toggle.onchange = update;
+    mode.onchange = role.onchange = toggle.onchange = update;
     update();
     wrapper.append(toggleLabel,details);
     grants.append(wrapper);
-    rows.set(id,{wrapper,toggle,update,subject,role,units,picked,manual,syncChecks});
+    rows.set(id,{wrapper,toggle,update,subject,role,units,picked,manual,syncChecks,mode,area,tenant,lab});
   }
   const applySector = () => {
     for (const [id,row] of rows) {
@@ -169,7 +271,7 @@ export async function showAccess(parent, params, central) {
     }
   };
   sector.addEventListener("change",applySector);
-  const approvedTicket = input("ticketId",{required:true,pattern:uuid.source.slice(1,-1),placeholder:"Protocolo completo",maxLength:36});
+  const approvedTicket = input("ticketId",{required:true,pattern:uuidFieldPattern,placeholder:"Protocolo completo",maxLength:36});
   if (uuid.test(params.get("ticket") || "")) approvedTicket.value = params.get("ticket");
   const ticketHelp = element("p","hint");
   ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"));
@@ -207,12 +309,17 @@ export async function showAccess(parent, params, central) {
     for (const [id,row] of rows) {
       const grant = existing.get(id);
       row.toggle.checked = Boolean(grant);
+      row.mode.value = grant?.provision?.kind === "new" ? "new" : "existing";
+      row.mode.dataset.saved = grant ? "1" : "";
+      row.area.value = grant?.provision?.area || "";
+      row.tenant.value = grant?.provision?.tenantId || "";
+      row.lab.value = grant?.provision?.laboratoryId || "";
       row.subject.value = grant?.subject || "";
       row.role.value = grant?.role || "";
       row.units.value = (grant?.units || fixedUnits[id] || []).join(", ");
       row.syncChecks();
       row.picked.textContent = "";
-      row.manual.open = !picker;
+      row.manual.open = !picker.available(id);
       row.update();
     }
     applySector();
@@ -256,9 +363,17 @@ export async function showAccess(parent, params, central) {
     else {
       body.displayName = displayName.value.trim();
       body.sector = sector.value;
-      body.grants = [...rows.entries()].filter(([id,row])=>sectorAllows(sector.value,id)&&row.toggle.checked).map(([app,row])=>({
-        app,role:row.role.value,subject:row.subject.value.trim(),units:[...new Set(row.units.value.split(",").map(x=>x.trim()).filter(Boolean))]
-      }));
+      body.grants = [...rows.entries()].filter(([id,row])=>sectorAllows(sector.value,id)&&row.toggle.checked).map(([app,row])=>{
+        const grant = {app,role:row.role.value,units:splitUnits(row.units.value)};
+        if (row.mode.value === "new") {
+          const provision = {kind:"new"};
+          if (!row.area.disabled) provision.area = row.area.value;
+          if (!row.tenant.disabled) provision.tenantId = row.tenant.value.trim();
+          if (!row.lab.disabled) provision.laboratoryId = row.lab.value.trim();
+          return {...grant,provision};
+        }
+        return {...grant,subject:row.subject.value.trim()};
+      });
       if (account) body.enabled = enabled.checked;
     }
     try {

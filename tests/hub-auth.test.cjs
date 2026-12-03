@@ -31,6 +31,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create table public.test_support(id uuid primary key); create function public.central_suporte_role(uuid) returns text language sql as $$ select 'support'::text from public.test_support where id=$1 $$; grant select on public.test_support to service_role;");
   await db.query("insert into public.test_support values ($1)", [support]);
   await db.exec(readFileSync(require.resolve("../supabase/migrations/20261203144500_hub_access.sql"), "utf8"));
+  await db.exec(readFileSync(require.resolve("../supabase/migrations/20261203180312_hub_native_provisioning.sql"), "utf8"));
   // This isolated test supplies approval decisions in place of the existing Central ticket module.
   await db.exec(`create table hub_private.test_approved(id text primary key, target text, action text);
     grant select,delete on hub_private.test_approved to service_role;
@@ -120,7 +121,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   assert.equal((await request("exchange",{...exchange,verifier:opaque()},undefined,auth)).statusCode,401);
   const issued = await request("exchange",exchange,undefined,auth);
   success(issued);
-  assert.deepEqual(issued.data.grant,grant);
+  assert.deepEqual(issued.data.grant,{...grant,provision:null});
   assert.equal((await request("exchange",exchange,undefined,auth)).statusCode,401);
   const inspect = { app:"re-human", token:issued.data.token };
   success(await request("introspect",inspect,undefined,auth));
@@ -161,6 +162,57 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
     isSupport:true, identityConfirmed:true, ticketId:await approve(ordinary,"create")},adminCookie);
   success(noGrants);
   assert.equal(noGrants.data.user.isSupport, false);
+  const person = "novo@ceoclubhub";
+  const clinic = randomUUID();
+  const newGrant = (app,role,units,extra={}) => ({app,role,units,provision:{kind:"new",...extra}});
+  const assigned = [
+    newGrant("avera","member",["salto"]), newGrant("nezva","operator",["salto"]),
+    newGrant("mentoria","mentorado",["mentoria"]), newGrant("central","requester",["mentoria"]),
+    newGrant("sterya","equipe",["salto"],{tenantId:clinic}), newGrant("lyvra","membro",["salto"],{area:"invoices"})
+  ];
+  const newUser = {username:person,displayName:"Pessoa nova",sector:"Direção",grants:assigned,identityConfirmed:true,
+    ticketId:await approve(person,"create")};
+  for (const invalid of [
+    {...assigned[0],subject:randomUUID()}, newGrant("central","approver",["mentoria"]), newGrant("mentoria","suporte",["mentoria"]),
+    newGrant("lyvra","membro",["salto"]), newGrant("sterya","laboratorio",["salto"],{tenantId:clinic}),
+    newGrant("re-human","colaborador",["salto","sorocaba"]), newGrant("avera","member",["salto","sorocaba"]),
+    newGrant("central","requester",["salto"],{mentoriaRole:"mentor"}),
+    newGrant("lyvra","gestora",["salto"],{area:"invoices"}), newGrant("nezva","operator",["salto"],{nativeUserId:randomUUID()})
+  ]) assert.equal((await request("create",{...newUser,grants:[invalid]},adminCookie)).statusCode,400);
+  const provisioned = await request("create",newUser,adminCookie);
+  success(provisioned);
+  let destinations = Object.fromEntries(provisioned.data.user.grants.map(g=>[g.app,g]));
+  const ids = Object.fromEntries(Object.entries(destinations).map(([app,g])=>[app,g.subject]));
+  assert.equal(ids.avera,ids.nezva);
+  assert.equal(ids.mentoria,ids.central);
+  assert.equal(new Set([ids.avera,ids.mentoria,ids.lyvra,ids.sterya]).size,4);
+  assert.deepEqual(destinations.sterya.provision,{kind:"new",tenantId:clinic});
+  assert.deepEqual(destinations.lyvra.provision,{kind:"new",area:"invoices"});
+  const update = async grants => request("update-access",{...newUser,enabled:true,grants,ticketId:await approve(person,"update-access")},adminCookie);
+  success(await update([]));
+  const relink = await update(assigned.toReversed());
+  success(relink);
+  assert.deepEqual(Object.fromEntries(relink.data.user.grants.map(g=>[g.app,g.subject])),ids);
+  // Supplying an arbitrary native UUID can't overwrite an already reserved shared identity.
+  assert.equal((await update([{...grant,app:"avera",subject:randomUUID()}])).statusCode,409);
+  // An explicit existing sibling takes precedence and cannot be marked for first-time creation.
+  const existing = randomUUID();
+  const linked = await request("create",{...newUser,username:"vinculo@ceoclubhub",ticketId:await approve("vinculo@ceoclubhub","create"),
+    grants:[newGrant("avera","member",["salto"]),{app:"nezva",role:"operator",units:["salto"],subject:existing}]},adminCookie);
+  success(linked);
+  assert.ok(linked.data.user.grants.every(g=>g.subject===existing && g.provision===null));
+  const collision = await request("create",{...newUser,username:"outrapessoa@ceoclubhub",ticketId:await approve("outrapessoa@ceoclubhub","create"),
+    grants:[{app:"avera",role:"member",units:["salto"],subject:existing}]},adminCookie);
+  assert.equal(collision.statusCode,409);
+  // The broker adds a companion role only for the requesting Central audience and only from its actual Mentoria grant.
+  const externalToken = opaque();
+  const appSession = opaque();
+  const newUserId = provisioned.data.user.id;
+  await db.query("insert into hub_private.sessions values ($1,$2,now()+interval '5 minutes')", [digest(externalToken),newUserId]);
+  await db.query("insert into hub_private.app_sessions values ($1,$2,'central',$3)",[digest(appSession),digest(externalToken),ids.central]);
+  const identity = (await db.query("select hub_private.app_identity('central',$1) as identity", [digest(appSession)])).rows[0].identity;
+  assert.deepEqual(identity.grant.provision,{kind:"new",mentoriaRole:"mentorado"});
+  assert.equal(identity.user.username,person);
   const rlimit = [];
   for (let i=0; i<16; i++) rlimit.push((await db.query("select public.hub_auth_operation('rate',$1) as ok",
     [JSON.stringify({ip:digest("test ip"), account:digest("test account")})])).rows[0].ok);
@@ -171,4 +223,26 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   const hashes = await db.query("select password_hash from hub_private.accounts where password_hash is not null");
   assert.ok(hashes.rows.every(r => /^s1\$/.test(r.password_hash)));
   assert.notEqual(digest(initial),codeHash(initial));
+});
+
+test("native identity migration preserves linked users and rejects ambiguous legacy mappings", async t => {
+  const db = await PGlite.create();
+  t.after(() => db.close());
+  await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create function public.central_suporte_role(uuid) returns text language sql as $$ select 'requester'::text $$;");
+  await db.exec(readFileSync(require.resolve("../supabase/migrations/20261203144500_hub_access.sql"), "utf8"));
+  const person = randomUUID();
+  const legacy = randomUUID();
+  const other = randomUUID();
+  await db.query("insert into hub_private.accounts(id,username,display_name,sector) values ($1,'antigo@ceoclubhub','Legado','Direção')", [person]);
+  await db.query("insert into hub_private.grants values ($1,'avera',$2,'member',array['salto']),($1,'nezva',$3,'operator',array['salto'])", [person,legacy,other]);
+  const sql = readFileSync(require.resolve("../supabase/migrations/20261203180312_hub_native_provisioning.sql"), "utf8");
+  await assert.rejects(db.transaction(tx => tx.exec(sql)), /vínculos existentes/);
+  await db.query("update hub_private.grants set subject=$1 where app='nezva'",[legacy]);
+  await db.transaction(tx => tx.exec(sql));
+  await db.transaction(tx => tx.exec(sql));
+  assert.deepEqual((await db.query("select subject,reserved_by_hub from hub_private.native_identities")).rows,
+    [{subject:legacy,reserved_by_hub:false}]);
+  const existing = (await db.query("select hub_private.profile($1) as profile",[person])).rows[0].profile.grants;
+  assert.equal(existing.length,2);
+  assert.ok(existing.every(g=>g.provision===null && g.subject===legacy));
 });

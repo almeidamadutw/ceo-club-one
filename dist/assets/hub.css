@@ -142,3 +142,7 @@ dialog iframe { width:100%; height:60vh; border:1px solid var(--line); }
   .frame-toolbar .text-btn { font-size:.86rem; }
 }
 .unit-options { display:flex; flex-wrap:wrap; gap:.6rem 1rem; }
+.picker-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+.profile-results { display:grid; gap:.5rem; }
+.profile-choice { display:grid; gap:.2rem; padding:.8rem 1rem; text-align:left; background:white; color:var(--ink); border:1px solid var(--line); border-radius:.45rem; }
+.profile-choice:hover { background:#edf2f9; }

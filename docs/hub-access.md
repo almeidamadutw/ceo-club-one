@@ -4,13 +4,21 @@ O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda login, se
 
 ## Instalação no projeto da Central
 
-1. Instale as migrações de `supabase/migrations` em ordem no banco que já hospeda a Central. A primeira migração utiliza `public.central_suporte_role(uuid)`. A seguinte utiliza as funções de chamado, decisão e auditoria da Central. O schema `hub_private` deve ficar fora da lista de schemas expostos pela Data API.
+1. Instale as migrações de `supabase/migrations` em ordem no banco que já hospeda a Central. A primeira migração utiliza `public.central_suporte_role(uuid)`. A segunda utiliza as funções de chamado, decisão e auditoria da Central. A terceira instala a reserva de identidades nativas e verifica os vínculos anteriores entre sistemas que compartilham usuários. O schema `hub_private` deve ficar fora da lista de schemas expostos pela Data API.
 2. Configure no servidor Vercel do Hub `HUB_ORIGIN` (origem HTTPS canônica, por exemplo `https://cc-one-hub.vercel.app`), `HUB_SUPABASE_URL` e `HUB_SUPABASE_SERVICE_ROLE_KEY` do projeto da Central. Mantenha essas configurações no servidor. O pacote tem apenas dependência de desenvolvimento para os testes.
 3. Defina `HUB_APPS` como objeto JSON privado. Cada chave corresponde a um aplicativo pronto para homologação. Cada entrada exige `startUrl`, `callbackUrl` e `secret`. Gere 32 bytes aleatórios, codifique em base64url e utilize um segredo diferente por aplicativo. Configure o correspondente no servidor do aplicativo. A URL inicial e o callback precisam ser HTTPS e ter a mesma origem. O callback recebe `code` e `state`. Um aplicativo sem entrada configurada permanece indisponível no Hub.
 4. Para inicializar o primeiro suporte, um administrador do banco identifica o UUID de um perfil **ativo de suporte na Central** e executa `scripts/bootstrap-support.sql` via psql, passando `support_subject` e `hub_login` como variáveis. Use uma sessão de terminal privada. O script devolve um código pessoal válido por 15 minutos. Se vencer antes da primeira ativação, repita para o mesmo perfil e login. O script recusa nova inicialização depois que o suporte foi ativado.
 5. Em homologação, confirme a entrada, os chamados aprovados e o acesso permitido e negado para cada setor/unidade. Para cada aplicativo, valide a entrada por link direto, o callback, os cookies da própria aplicação, o logout e a revogação. Habilite o aplicativo no domínio oficial quando seu backend já fiscalizar a sessão do Hub e suas políticas locais.
 
 O suporte provisiona a conta e emite códigos de ativação e recuperação na Central, por chamado aprovado que identifique o usuário. Os códigos são de uso único, vencem em 15 minutos e são devolvidos uma única vez para entrega privada. A senha é definida pelo próprio usuário. Após uma recuperação, todas as sessões anteriores expiram, incluindo as dos aplicativos ligados ao Hub. A alteração de setor, unidade ou vínculo também encerra as sessões do usuário. O cadastro no setor Suporte não concede administração de acessos. Essa permissão depende da autorização interna de suporte e do perfil ativo vinculado à Central.
+
+## Primeiro acesso e perfis existentes
+
+Em um chamado aprovado para a criação ou edição da conta, o suporte pode selecionar o cadastro de um novo perfil no aplicativo. O Hub reserva o UUID desse usuário na mesma transação do vínculo. AVERA e NEZVA compartilham o mesmo UUID. Mentoria e Central também compartilham um UUID. Remover e restabelecer uma permissão conserva essa identidade.
+
+Para um novo perfil, o formulário envia `{app,role,units,provision:{kind:"new"}}`. No LYVRA, o papel `membro` precisa de uma área entre `invoices`, `collections` e `reminders`. No STERYA, informe `tenantId`. O papel `laboratorio` exige ainda `laboratoryId`. No RE-HUMAN, o colaborador recebe exatamente uma unidade. A sessão devolve o UUID reservado e as opções de provisionamento para o servidor do aplicativo, que cria o perfil no primeiro acesso, de forma idempotente e com vínculo ao ID da pessoa no Hub.
+
+Para um cadastro existente, o suporte vincula o perfil atual. O servidor envia `provision: null` com o seu UUID. O mesmo vale quando um aplicativo irmão reutiliza uma identidade legada já vinculada. Os operadores de suporte e aprovação da Central e os perfis de suporte da Mentoria exigem vinculação de um perfil existente. Um perfil novo da Central começa como solicitante. Quando Mentoria e Central são concedidas à mesma pessoa, a resposta de entrada da Central pode indicar o papel da Mentoria a partir do vínculo autorizado.
 
 ## Integração do aplicativo
 
@@ -22,3 +30,7 @@ O suporte provisiona a conta e emite códigos de ativação e recuperação na C
 - As chaves aceitas são `avera`, `nezva`, `lyvra`, `sterya`, `re-human`, `mentoria` e `central`. A Central pode ter um vínculo próprio mesmo para quem não utiliza a Mentoria.
 
 Execute `npm ci && npm test` para testar o endpoint e a migração com uma instância PostgreSQL em memória. Os testes usam uma aprovação de chamado simulada e exercitam as transações reais de senha, vínculo e sessão.
+
+O diretório de perfis do AVERA, NEZVA, LYVRA, STERYA e RE-HUMAN recebe a consulta do servidor do Hub em `/api/hub/profile-directory`. A operação exige a sessão de um operador de suporte, unidade e nome. O Hub usa o segredo exclusivo do aplicativo e devolve a lista de perfis com papéis e unidades para seleção explícita. A Central e a Mentoria usam a consulta administrativa da própria Central.
+
+Chamados de uma unidade autorizam somente as atribuições daquela unidade. A quarta migração associa os identificadores clínicos do AVERA e do NEZVA às unidades de Salto e Sorocaba. Para perfis de alcance organizacional, o chamado deve usar **Hub · todas as unidades**. No STERYA os papéis existentes têm alcance de clínica: uma concessão mais estreita que o perfil local é recusada. Para mudar um perfil operacional existente com alcance mais amplo, compatibilize o papel e as unidades antes da entrada.
