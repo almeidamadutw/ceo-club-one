@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#122549">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Central de Suporte | CEO Club Hub</title>
+  <link rel="icon" href="/assets/logo-ceo-club.png">
+  <link rel="stylesheet" href="/assets/hub.css">
+  <script type="module" src="/assets/espaco.js"></script>
+</head>
+<body class="work-page">
+  <a class="skip" href="#content">Ir para o conteúdo</a>
+  <div id="loading" class="loading" role="status">Abrindo o Hub…</div>
+  <div id="work" class="work" hidden>
+    <aside class="rail" aria-label="Atalhos da área de trabalho">
+      <a href="/espaco/" class="hub-logo" title="Início do Hub" aria-label="Início do Hub"><img src="/assets/logo-ceo-club.png" alt=""></a>
+      <nav id="rail-apps" class="rail-apps" aria-label="Aplicativos liberados"></nav>
+      <a id="rail-support" class="rail-link help" href="/suporte/" aria-label="Central de Suporte" title="Central de Suporte">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14v-3a8 8 0 0 1 16 0v5a4 4 0 0 1-4 4h-3"/><rect x="3" y="10" width="4" height="7" rx="2"/><rect x="17" y="10" width="4" height="7" rx="2"/></svg>
+      </a>
+    </aside>
+    <aside id="menu" class="side-panel" aria-label="Menu do Hub">
+      <div class="side-brand">CEO Club <b>Hub</b></div>
+      <nav class="side-nav" aria-label="Navegação do Hub">
+        <a id="menu-home" href="/espaco/">Área de trabalho</a>
+        <p class="menu-caption">Central de Suporte</p>
+        <a id="menu-tickets" href="/suporte/">Chamados</a>
+        <a id="menu-access" href="/suporte/?aba=gerenciar-acessos" hidden>Acessos</a>
+        <a id="menu-integrations" href="/suporte/?aba=integracoes" hidden>Integrações</a>
+      </nav>
+      <div class="side-person"><span class="avatar" id="avatar" aria-hidden="true"></span><span><strong id="side-name"></strong><small id="side-sector"></small></span></div>
+    </aside>
+    <main id="content" tabindex="-1">
+      <header class="work-top"><a class="crumb" href="/espaco/">CEO Club Hub</a><span aria-hidden="true">/</span><span id="current-page"></span><span class="space"></span><button class="text-btn" type="button" id="logout" hidden>Sair</button><a id="enter" class="text-btn" href="/acesso/" hidden>Entrar</a></header>
+      <div id="panel"></div>
+      <p id="global-error" class="notice" role="alert" hidden></p>
+    </main>
+  </div>
+  <noscript>Ative o JavaScript para usar a área de trabalho.</noscript>
+</body>
+</html>

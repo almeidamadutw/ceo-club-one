@@ -7,9 +7,9 @@
   <meta name="description" content="Encontre os aplicativos do CEO Club para atendimento, gestão e desenvolvimento da sua clínica odontológica.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="pt_BR">
-  <meta property="og:title" content="CEO Club One">
+  <meta property="og:title" content="CEO Club Hub">
   <meta property="og:description" content="Os apps da sua clínica, em um só lugar.">
-  <title>CEO Club One</title>
+  <title>CEO Club Hub</title>
   <link rel="icon" type="image/png" href="assets/logo-ceo-club.png">
   <link rel="stylesheet" href="assets/styles.css">
   <script src="assets/catalogo.js" defer></script>
@@ -21,16 +21,17 @@
 
   <header class="site-header">
     <div class="shell header-layout">
-      <a class="brand" href="#inicio" aria-label="CEO Club One, início">
+      <a class="brand" href="#inicio" aria-label="CEO Club Hub, início">
         <img class="brand-symbol" src="assets/logo-ceo-club.png" width="80" height="80" alt="">
-        <span class="brand-text"><span>CEO Club</span><strong>One</strong></span>
+        <span class="brand-text"><span>CEO Club</span><strong>Hub</strong></span>
       </a>
       <nav class="site-nav" aria-label="Navegação principal">
         <a href="#sobre">Sobre</a>
         <a href="#aplicativos">Aplicativos</a>
         <a href="#planos">Planos</a>
-        <a href="#suporte">Suporte</a>
+        <a href="/suporte/">Suporte</a>
       </nav>
+      <a class="header-access" href="/acesso/">Área de acesso</a>
     </div>
   </header>
 
@@ -39,7 +40,7 @@
       <div class="shell hero-layout">
         <div class="hero-copy">
           <p class="hero-kicker">Gestão para clínicas odontológicas</p>
-          <h1 id="hero-title">CEO Club <em>One</em></h1>
+          <h1 id="hero-title">CEO Club <em>Hub</em></h1>
           <p class="hero-description">Orçamentos, tratamentos, cobranças e próteses. Encontre os aplicativos da sua clínica em um só lugar.</p>
           <div class="hero-actions">
             <button type="button" class="button button-diagnosis" id="open-diagnosis" aria-label="Descubra sua dor" aria-describedby="diagnosis-cta-description" aria-haspopup="dialog" aria-controls="diagnosis" hidden>
@@ -63,7 +64,7 @@
           <h2 id="method-title">Método <em>CEO</em></h2>
           <p class="method-lede">Siga os passos da Dra. Luciana na gestão da sua clínica.</p>
           <p>Na Mentoria CEO Club, a Dra. Luciana Rocha ensina o Método CEO para organizar a jornada do paciente e a rotina de cada setor.</p>
-          <p>Com o CEO Club One, sua equipe segue os passos que a Dra. Luciana ensina e aplica na própria clínica.</p>
+          <p>Com o CEO Club Hub, sua equipe segue os passos que a Dra. Luciana ensina e aplica na própria clínica.</p>
           <a class="hero-catalog-link" href="https://ceoclubmentoria.com.br/" target="_blank" rel="noopener noreferrer">Conhecer a Mentoria CEO Club</a>
         </div>
         <figure class="method-portrait">
@@ -79,8 +80,8 @@
       <div class="shell">
         <div class="section-heading">
           <div>
-            <h2 id="catalog-title">Escolha seu aplicativo</h2>
-            <p>Os aplicativos abrem em nova aba e usam o acesso que sua equipe já tem.</p>
+            <h2 id="catalog-title">Aplicativos do Hub</h2>
+            <p>Entre na área de acesso para abrir os aplicativos liberados para o seu setor.</p>
           </div>
           <div class="search-field" id="catalog-search-field" hidden>
             <label class="visually-hidden" for="catalog-search">Buscar aplicativo</label>
@@ -109,7 +110,7 @@
               <h3 id="cph-title">CEO Club CRM</h3>
               <p>Gerencie orçamentos, retornos e o relacionamento com pacientes.</p>
               <div class="card-actions">
-                <a class="app-link" href="https://averacrc.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club CRM em nova aba">Abrir aplicativo</a>
+                <a class="app-link" href="/espaco/?app=avera" aria-label="Abrir CEO Club CRM no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -123,7 +124,7 @@
               <h3 id="adm-title">CEO Club ADM</h3>
               <p>Organize planejamentos, etapas do tratamento e manutenções.</p>
               <div class="card-actions">
-                <a class="app-link" href="https://averacrc.com.br/nezva" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club ADM em nova aba">Abrir aplicativo</a>
+                <a class="app-link" href="/espaco/?app=nezva" aria-label="Abrir CEO Club ADM no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -137,7 +138,7 @@
               <h3 id="finance-title">CEO Club Finance</h3>
               <p>Acompanhe parcelas, boletos, cobranças e indicadores financeiros.</p>
               <div class="card-actions">
-                <a class="app-link" href="https://lyvrafinanceiro.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club Finance em nova aba">Abrir aplicativo</a>
+                <a class="app-link" href="/espaco/?app=lyvra" aria-label="Abrir CEO Club Finance no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -151,7 +152,7 @@
               <h3 id="cpe-title">CEO Club CPE</h3>
               <p>Acompanhe peças protéticas, laboratórios e materiais da clínica.</p>
               <div class="card-actions">
-                <a class="app-link" href="https://sterya.vercel.app/login" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club CPE em nova aba">Abrir aplicativo</a>
+                <a class="app-link" href="/espaco/?app=sterya" aria-label="Abrir CEO Club CPE no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -163,9 +164,9 @@
                 <span class="app-alias">RE-HUMAN</span>
               </div>
               <h3 id="rh-title">Recursos Humanos</h3>
-              <p>Portal de RH e colaboradores, com ponto e banco de horas previstos.</p>
+              <p>Consulte escalas, registros de ponto e banco de horas da equipe.</p>
               <div class="card-actions">
-                <span class="app-status">Em desenvolvimento</span>
+                <a class="app-link" href="/espaco/?app=re-human" aria-label="Abrir Recursos Humanos no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -178,7 +179,7 @@
               <h3 id="mentoria-title">CEO Club Mentoria</h3>
               <p>Acesse as aulas, os materiais e a agenda da mentoria.</p>
               <div class="card-actions">
-                <a class="app-link" href="https://www.ceoclubmentoria.app.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club Mentoria em nova aba">Abrir aplicativo</a>
+                <a class="app-link" href="/espaco/?app=mentoria" aria-label="Abrir CEO Club Mentoria no Hub">Abrir aplicativo</a>
               </div>
             </article>
           </li>
@@ -212,7 +213,7 @@
             <h3 id="trial-title">Experimente antes de contratar</h3>
             <p>Avalie os fluxos padrão da suíte com sua equipe por 7 dias. Fale com a gente para combinar a liberação e o início do teste.</p>
           </div>
-          <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Gostaria%20de%20solicitar%20o%20teste%20de%207%20dias%20da%20su%C3%ADte%20CEO%20Club%20One%20para%20a%20minha%20cl%C3%ADnica." target="_blank" rel="noopener noreferrer" aria-label="Solicitar teste de 7 dias pelo WhatsApp em nova aba">Solicitar teste de 7 dias</a>
+          <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Gostaria%20de%20solicitar%20o%20teste%20de%207%20dias%20da%20su%C3%ADte%20CEO%20Club%20Hub%20para%20a%20minha%20cl%C3%ADnica." target="_blank" rel="noopener noreferrer" aria-label="Solicitar teste de 7 dias pelo WhatsApp em nova aba">Solicitar teste de 7 dias</a>
         </section>
 
         <div class="plan-grid" data-setup-price="390">
@@ -230,7 +231,7 @@
               <li><strong>Finance</strong><span>Cobranças e recebimentos</span></li>
               <li><strong>CPE</strong><span>Próteses e materiais</span></li>
             </ul>
-            <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20One%2C%20no%20plano%20Su%C3%ADte%20completa." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club One, no plano Suíte completa em nova aba">Solicitar demonstração</a>
+            <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20Hub%2C%20no%20plano%20Su%C3%ADte%20completa." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club Hub, no plano Suíte completa em nova aba">Solicitar demonstração</a>
           </article>
 
           <article class="plan-card" data-plan="crm" data-monthly-price="299" aria-labelledby="plan-crm">
@@ -279,7 +280,7 @@
             <h3 id="mentor-offer-title">Já é mentorado da Dra. Luciana?</h3>
             <p>Consulte com a equipe a condição da sua unidade usando o código da mentoria.</p>
           </div>
-          <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Sou%20mentorado(a)%20da%20Dra.%20Luciana%20e%20gostaria%20de%20consultar%20a%20condi%C3%A7%C3%A3o%20da%20su%C3%ADte%20CEO%20Club%20One%20para%20a%20minha%20unidade." target="_blank" rel="noopener noreferrer" aria-label="Consultar condição para mentorados pelo WhatsApp em nova aba">Consultar pelo WhatsApp</a>
+          <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Sou%20mentorado(a)%20da%20Dra.%20Luciana%20e%20gostaria%20de%20consultar%20a%20condi%C3%A7%C3%A3o%20da%20su%C3%ADte%20CEO%20Club%20Hub%20para%20a%20minha%20unidade." target="_blank" rel="noopener noreferrer" aria-label="Consultar condição para mentorados pelo WhatsApp em nova aba">Consultar pelo WhatsApp</a>
         </section>
 
         <div class="plan-terms">
@@ -346,9 +347,9 @@
   <footer class="site-footer">
     <div class="shell footer-layout">
       <div class="footer-brand">
-        <a class="brand" href="#inicio" aria-label="CEO Club One, voltar ao início">
+        <a class="brand" href="#inicio" aria-label="CEO Club Hub, voltar ao início">
           <img class="brand-symbol" src="assets/logo-ceo-club.png" width="80" height="80" alt="">
-          <span class="brand-text"><span>CEO Club</span><strong>One</strong></span>
+          <span class="brand-text"><span>CEO Club</span><strong>Hub</strong></span>
         </a>
         <p>Aplicativos de gestão para clínicas odontológicas.</p>
       </div>
@@ -361,8 +362,9 @@
       </nav>
       <nav class="footer-nav" id="suporte" aria-label="Atendimento">
         <h2>Atendimento</h2>
-        <p class="support-status">A abertura de chamados sem cadastro pela Central de Suporte estará disponível em breve.</p>
-        <a class="footer-link" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20One." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club One em nova aba">Solicitar demonstração</a>
+        <a class="footer-link" href="/suporte/?novo=1">Abrir chamado</a>
+        <a class="footer-link" href="/acesso/">Área de acesso</a>
+        <a class="footer-link" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20Hub." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club Hub em nova aba">Solicitar demonstração</a>
         <a class="footer-link" href="https://ceoclubmentoria.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Site da mentoria em nova aba">Site da mentoria</a>
       </nav>
     </div>

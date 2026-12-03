@@ -1,0 +1,24 @@
+# Acesso central do CEO Club Hub
+
+O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda login, setor e os vínculos aprovados com cada aplicativo. Cada vínculo identifica o perfil local por UUID, o papel e as unidades permitidas. As unidades devem usar o identificador estável que o aplicativo valida. Um array vazio não concede acesso a dados de unidades. A autorização operacional continua sendo verificada no sistema que atende a requisição.
+
+## Instalação no projeto da Central
+
+1. Instale as migrações de `supabase/migrations` em ordem no banco que já hospeda a Central. A primeira migração utiliza `public.central_suporte_role(uuid)`. A seguinte utiliza as funções de chamado, decisão e auditoria da Central. O schema `hub_private` deve ficar fora da lista de schemas expostos pela Data API.
+2. Configure no servidor Vercel do Hub `HUB_ORIGIN` (origem HTTPS canônica, por exemplo `https://cc-one-hub.vercel.app`), `HUB_SUPABASE_URL` e `HUB_SUPABASE_SERVICE_ROLE_KEY` do projeto da Central. Mantenha essas configurações no servidor. O pacote tem apenas dependência de desenvolvimento para os testes.
+3. Defina `HUB_APPS` como objeto JSON privado. Cada chave corresponde a um aplicativo pronto para homologação. Cada entrada exige `startUrl`, `callbackUrl` e `secret`. Gere 32 bytes aleatórios, codifique em base64url e utilize um segredo diferente por aplicativo. Configure o correspondente no servidor do aplicativo. A URL inicial e o callback precisam ser HTTPS e ter a mesma origem. O callback recebe `code` e `state`. Um aplicativo sem entrada configurada permanece indisponível no Hub.
+4. Para inicializar o primeiro suporte, um administrador do banco identifica o UUID de um perfil **ativo de suporte na Central** e executa `scripts/bootstrap-support.sql` via psql, passando `support_subject` e `hub_login` como variáveis. Use uma sessão de terminal privada. O script devolve um código pessoal válido por 15 minutos. Se vencer antes da primeira ativação, repita para o mesmo perfil e login. O script recusa nova inicialização depois que o suporte foi ativado.
+5. Em homologação, confirme a entrada, os chamados aprovados e o acesso permitido e negado para cada setor/unidade. Para cada aplicativo, valide a entrada por link direto, o callback, os cookies da própria aplicação, o logout e a revogação. Habilite o aplicativo no domínio oficial quando seu backend já fiscalizar a sessão do Hub e suas políticas locais.
+
+O suporte provisiona a conta e emite códigos de ativação e recuperação na Central, por chamado aprovado que identifique o usuário. Os códigos são de uso único, vencem em 15 minutos e são devolvidos uma única vez para entrega privada. A senha é definida pelo próprio usuário. Após uma recuperação, todas as sessões anteriores expiram, incluindo as dos aplicativos ligados ao Hub. A alteração de setor, unidade ou vínculo também encerra as sessões do usuário. O cadastro no setor Suporte não concede administração de acessos. Essa permissão depende da autorização interna de suporte e do perfil ativo vinculado à Central.
+
+## Integração do aplicativo
+
+- A entrada do Hub usa `GET /api/hub?action=launch&app=<id>`. O servidor valida a sessão, o setor e a existência do vínculo antes de redirecionar à URL inicial cadastrada.
+- O servidor do aplicativo cria um `state` aleatório com ao menos 32 caracteres base64url e um verificador PKCE de 43 a 128 caracteres base64url. Vincula ambos ao navegador iniciador por cookie seguro e encaminha a `/api/hub?action=authorize&app=<id>&state=<state>&challenge=<SHA-256 base64url do verificador>`. O callback é fixado na configuração do Hub.
+- O callback verifica e consome o cookie de estado e envia `POST /api/hub?action=exchange` com autenticação `Bearer` do aplicativo e JSON `{app,code,verifier}`. O Hub retorna `{token,expiresAt,user,grant}`. O código de entrada vence em 60 segundos.
+- O aplicativo mantém o token opaco no lado servidor ou em cookie protegido. Para cada operação protegida, envia `POST /api/hub?action=introspect` com o mesmo segredo e JSON `{app,token}`. O resultado traz apenas o vínculo desse aplicativo e o perfil central. Em caso de falha, expiração ou revogação, bloqueie a operação. Para autorização, confira o UUID, as permissões locais e a interseção das unidades.
+- Na Central, os operadores globais com papel `support` ou `approver` têm as quatro unidades explícitas `salto`, `sorocaba`, `mentoria` e `outra`. O papel `requester` permite acompanhar os próprios chamados. A Mentoria requer a unidade `mentoria`.
+- As chaves aceitas são `avera`, `nezva`, `lyvra`, `sterya`, `re-human`, `mentoria` e `central`. A Central pode ter um vínculo próprio mesmo para quem não utiliza a Mentoria.
+
+Execute `npm ci && npm test` para testar o endpoint e a migração com uma instância PostgreSQL em memória. Os testes usam uma aprovação de chamado simulada e exercitam as transações reais de senha, vínculo e sessão.

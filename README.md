@@ -1,21 +1,24 @@
-# CEO Club One
+# CEO Club Hub
 
 Central de aplicativos do CEO Club para clínicas odontológicas. A landing usa HTML, CSS e JavaScript. A abertura segue a direção visual da plataforma de membros da Mentoria, com tipografia serifada, fundo azul-marinho e a arte 3D do infinito em `dist/assets/hero.webp`. O símbolo oficial em `dist/assets/logo-ceo-club.png` é mantido no repositório site-ceo-hub em `public/images/logo-ceo-club.png`.
 
 ## Acessos atuais
 
-Os cartões, nomes anteriores, áreas, estados e destinos ficam em `dist/index.html`. A busca e os filtros atuam nos próprios cartões. Cada sistema verifica as permissões do seu próprio acesso. CRM e ADM já compartilham a sessão do AVERA, com autorização adicional para acessar o ADM na unidade.
+O botão **Área de acesso** leva a `/acesso/`. A equipe entra com o usuário `@ceoclubhub`. Na mesma página estão a ativação, a recuperação por código emitido pelo suporte e o formulário de chamado público.
 
-| Aplicativo | Nome conhecido | Destino atual | Rota planejada |
-| --- | --- | --- | --- |
-| CEO Club CRM | AVERA | https://averacrc.com.br/ | `/apps/crm` |
-| CEO Club ADM | NEZVA | https://averacrc.com.br/nezva | `/apps/adm` |
-| CEO Club Finance | LYVRA | https://lyvrafinanceiro.com.br/ | `/apps/finance` |
-| CEO Club CPE | STERYA | https://sterya.vercel.app/login | `/apps/cpe` |
-| Recursos Humanos | RE-HUMAN | Em desenvolvimento | `/apps/rh` |
-| CEO Club Mentoria | Plataforma de aulas | https://www.ceoclubmentoria.app.br/ | `/apps/mentoria` |
+Em `/espaco/`, o Hub carrega as permissões do servidor e exibe na lateral as logos dos aplicativos liberados. A opção de tela cheia atende navegadores que limitam cookies em conteúdo incorporado. As funções de cada setor e seus dados continuam nos aplicativos de origem.
 
-O domínio ceoclubmentoria.com.br abre o site institucional. O cartão da Mentoria aponta para a plataforma de aulas.
+| Aplicativo | Área | Chave de integração |
+| --- | --- | --- |
+| AVERA | CRC e comercial | `avera` |
+| NEZVA | Administrativo e clínico | `nezva` |
+| LYVRA | Financeiro | `lyvra` |
+| STERYA | Esterilização e protético | `sterya` |
+| RE-HUMAN | Recursos humanos | `re-human` |
+| CEO Club Mentoria | Aulas, atividades e encontros | `mentoria` |
+| Central de Suporte | Chamados, acessos e integrações | `central` |
+
+A [configuração do login e dos conectores](docs/hub-access.md) inclui o vínculo ao perfil local, a inicialização do suporte e os testes em PostgreSQL.
 
 ## Diagnóstico da clínica
 
@@ -31,8 +34,8 @@ A página mostra os valores de tabela por unidade da proposta Plano de Licenciam
 
 O botão de teste abre o WhatsApp com o pedido de 7 dias para a equipe combinar o início do acesso. Os botões de demonstração e de consulta da condição para mentorados usam o mesmo contato institucional.
 
-O atalho Suporte aponta para o aviso no rodapé até a Central de Suporte entrar em produção. Após validar o formulário sem cadastro, use [Abrir chamado](https://www.ceoclubmentoria.app.br/central-suporte?novo=1) como destino. A Central recebe pedidos de acesso, senha, código, mudanças e ajuda com os sistemas.
+O atalho Suporte abre `/suporte/`. A Central compartilha com a Mentoria o banco de chamados, os comprovantes e o histórico. O gerenciamento de identidades do Hub exige um chamado correspondente, encaminhado pelo suporte, aprovado pela Dra. Luciana e em execução. A senha é criada pelo usuário na área de acesso.
 
 ## Verificação
 
-Para abrir localmente, execute `python -m http.server 8000 --directory dist`. O arquivo `vercel.json` define `dist` como diretório publicado pela Vercel. Confira a navegação em desktop e celular. Verifique se os títulos das seções ficam visíveis ao seguir seus atalhos. Confira também os destinos dos cartões, a busca, os filtros, o diagnóstico, a mudança de periodicidade, a FAQ e o suporte. No diagnóstico, valide voltar, retomar, não aplicável, empate e abrir o aplicativo indicado no catálogo. Para verificar a sintaxe do JavaScript, execute `node --check dist/assets/catalogo.js`.
+Execute `npm ci && npm test` para os testes do serviço de autenticação. A parte pública está em `dist/` e o endpoint Vercel em `api/hub.js`. Teste os endereços autorizados de retorno em HTTPS e com os segredos próprios do ambiente. O atendimento público, a integração de cada sistema e os perfis de usuários precisam estar configurados na implantação que será utilizada pela equipe.
