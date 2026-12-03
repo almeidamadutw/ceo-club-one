@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090c15">
+  <meta name="description" content="Encontre os aplicativos do CEO Club para atendimento, gestão e desenvolvimento da sua clínica odontológica.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:title" content="CEO Club One">
+  <meta property="og:description" content="Os apps da sua clínica, em um só lugar.">
+  <title>CEO Club One</title>
+  <link rel="icon" type="image/png" href="assets/logo-ceo-club.png">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/catalogo.js" defer></script>
+  <script type="module" src="assets/diagnostico.js"></script>
+  <script type="module" src="assets/planos.js"></script>
+</head>
+<body id="inicio">
+  <a class="skip-link" href="#aplicativos">Ir para os aplicativos</a>
+
+  <header class="site-header">
+    <div class="shell header-layout">
+      <a class="brand" href="#inicio" aria-label="CEO Club One, início">
+        <img class="brand-symbol" src="assets/logo-ceo-club.png" width="80" height="80" alt="">
+        <span class="brand-text"><span>CEO Club</span><strong>One</strong></span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="#sobre">Sobre</a>
+        <a href="#aplicativos">Aplicativos</a>
+        <a href="#planos">Planos</a>
+        <a href="#suporte">Suporte</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-layout">
+        <div class="hero-copy">
+          <p class="hero-kicker">Gestão para clínicas odontológicas</p>
+          <h1 id="hero-title">CEO Club <em>One</em></h1>
+          <p class="hero-description">Orçamentos, tratamentos, cobranças e próteses. Encontre os aplicativos da sua clínica em um só lugar.</p>
+          <div class="hero-actions">
+            <button type="button" class="button button-diagnosis" id="open-diagnosis" aria-label="Descubra sua dor" aria-describedby="diagnosis-cta-description" aria-haspopup="dialog" aria-controls="diagnosis" hidden>
+              <span class="diagnosis-cta-title">Descubra sua dor</span>
+              <span class="diagnosis-cta-detail" id="diagnosis-cta-description">10 perguntas rápidas</span>
+            </button>
+            <a class="hero-catalog-link" href="#aplicativos">Conhecer os aplicativos</a>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hero-art">
+            <img src="assets/hero.webp" width="1440" height="960" alt="" fetchpriority="high">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="method" id="sobre" aria-labelledby="method-title">
+      <div class="shell method-layout">
+        <div class="method-copy">
+          <h2 id="method-title">Método <em>CEO</em></h2>
+          <p class="method-lede">Siga os passos da Dra. Luciana na gestão da sua clínica.</p>
+          <p>Na Mentoria CEO Club, a Dra. Luciana Rocha ensina o Método CEO para organizar a jornada do paciente e a rotina de cada setor.</p>
+          <p>Com o CEO Club One, sua equipe segue os passos que a Dra. Luciana ensina e aplica na própria clínica.</p>
+          <a class="hero-catalog-link" href="https://ceoclubmentoria.com.br/" target="_blank" rel="noopener noreferrer">Conhecer a Mentoria CEO Club</a>
+        </div>
+        <figure class="method-portrait">
+          <div class="method-photo">
+            <img src="assets/dra-luciana-rocha.png" width="1920" height="1080" alt="Retrato da Dra. Luciana Rocha" loading="lazy" decoding="async">
+          </div>
+          <figcaption><strong>Dra. Luciana Rocha</strong><span>Mentora do CEO Club</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="catalog" id="aplicativos" aria-labelledby="catalog-title">
+      <div class="shell">
+        <div class="section-heading">
+          <div>
+            <h2 id="catalog-title">Escolha seu aplicativo</h2>
+            <p>Os aplicativos abrem em nova aba e usam o acesso que sua equipe já tem.</p>
+          </div>
+          <div class="search-field" id="catalog-search-field" hidden>
+            <label class="visually-hidden" for="catalog-search">Buscar aplicativo</label>
+            <span class="search-icon" aria-hidden="true"></span>
+            <input type="search" id="catalog-search" placeholder="Buscar aplicativo" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="catalog-controls" id="catalog-controls" hidden>
+          <div class="filters" aria-label="Filtrar por área" role="group">
+            <button type="button" data-filter="todos" aria-pressed="true">Todos</button>
+            <button type="button" data-filter="operacao" aria-pressed="false">Operação clínica</button>
+            <button type="button" data-filter="gestao" aria-pressed="false">Gestão</button>
+            <button type="button" data-filter="mentoria" aria-pressed="false">Mentoria</button>
+          </div>
+        </div>
+
+        <p class="visually-hidden" id="catalog-count" role="status"></p>
+        <ul class="app-list" id="app-list" aria-label="Aplicativos do CEO Club">
+          <li class="app-card app-cph" id="cph" data-category="operacao" data-keywords="cph crc comercial atendimento propostas follow-up">
+            <article aria-labelledby="cph-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-chat"></span></span>
+                <span class="app-alias">AVERA</span>
+              </div>
+              <h3 id="cph-title">CEO Club CRM</h3>
+              <p>Gerencie orçamentos, retornos e o relacionamento com pacientes.</p>
+              <div class="card-actions">
+                <a class="app-link" href="https://averacrc.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club CRM em nova aba">Abrir aplicativo</a>
+              </div>
+            </article>
+          </li>
+
+          <li class="app-card app-adm" id="adm" data-category="operacao" data-keywords="administrativo clínico protocolos ortodontia orto limpeza manutenção">
+            <article aria-labelledby="adm-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-clipboard"></span></span>
+                <span class="app-alias">NEZVA</span>
+              </div>
+              <h3 id="adm-title">CEO Club ADM</h3>
+              <p>Organize planejamentos, etapas do tratamento e manutenções.</p>
+              <div class="card-actions">
+                <a class="app-link" href="https://averacrc.com.br/nezva" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club ADM em nova aba">Abrir aplicativo</a>
+              </div>
+            </article>
+          </li>
+
+          <li class="app-card app-finance" id="finance" data-category="gestao" data-keywords="lyrva financeiro pagamentos notas fiscais faturamento recebimentos">
+            <article aria-labelledby="finance-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-chart"></span></span>
+                <span class="app-alias">LYVRA</span>
+              </div>
+              <h3 id="finance-title">CEO Club Finance</h3>
+              <p>Acompanhe parcelas, boletos, cobranças e indicadores financeiros.</p>
+              <div class="card-actions">
+                <a class="app-link" href="https://lyvrafinanceiro.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club Finance em nova aba">Abrir aplicativo</a>
+              </div>
+            </article>
+          </li>
+
+          <li class="app-card app-cpe" id="cpe" data-category="operacao" data-keywords="esterilização prótese protético compras estoque laboratório">
+            <article aria-labelledby="cpe-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-stack"></span></span>
+                <span class="app-alias">STERYA</span>
+              </div>
+              <h3 id="cpe-title">CEO Club CPE</h3>
+              <p>Acompanhe peças protéticas, laboratórios e materiais da clínica.</p>
+              <div class="card-actions">
+                <a class="app-link" href="https://sterya.vercel.app/login" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club CPE em nova aba">Abrir aplicativo</a>
+              </div>
+            </article>
+          </li>
+
+          <li class="app-card app-rh" id="rh" data-category="gestao" data-keywords="recursos humanos rh ponto banco de horas férias colaboradores">
+            <article aria-labelledby="rh-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-person"></span></span>
+                <span class="app-alias">RE-HUMAN</span>
+              </div>
+              <h3 id="rh-title">Recursos Humanos</h3>
+              <p>Portal de RH e colaboradores, com ponto e banco de horas previstos.</p>
+              <div class="card-actions">
+                <span class="app-status">Em desenvolvimento</span>
+              </div>
+            </article>
+          </li>
+
+          <li class="app-card app-mentoria" id="mentoria" data-category="mentoria" data-keywords="curso aulas módulos mentor mentorado agenda desenvolvimento">
+            <article aria-labelledby="mentoria-title">
+              <div class="card-top">
+                <span class="app-icon" aria-hidden="true"><span class="pictogram pictogram-book"></span></span>
+              </div>
+              <h3 id="mentoria-title">CEO Club Mentoria</h3>
+              <p>Acesse as aulas, os materiais e a agenda da mentoria.</p>
+              <div class="card-actions">
+                <a class="app-link" href="https://www.ceoclubmentoria.app.br/" target="_blank" rel="noopener noreferrer" aria-label="Abrir CEO Club Mentoria em nova aba">Abrir aplicativo</a>
+              </div>
+            </article>
+          </li>
+        </ul>
+
+        <div class="empty-state" id="catalog-empty" hidden>
+          <p>Nenhum aplicativo encontrado.</p>
+          <button class="text-button" type="button" id="reset-catalog">Limpar busca e filtros</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="plans" id="planos" aria-labelledby="plans-title">
+      <div class="shell">
+        <div class="plans-intro">
+          <header class="commercial-heading">
+            <h2 id="plans-title">Planos para a sua clínica</h2>
+            <p>Contrate um aplicativo para a sua equipe ou reúna os quatro na suíte. Os preços de tabela são por unidade, com até 15 contas individuais.</p>
+          </header>
+          <div class="plan-billing-controls">
+            <div class="plan-billing" id="plan-billing" role="group" aria-label="Período da assinatura" hidden>
+              <button type="button" data-billing="monthly" aria-pressed="true">Mensal</button>
+              <button type="button" data-billing="annual" aria-pressed="false">Anual à vista</button>
+            </div>
+            <p class="plan-billing-note" id="plan-billing-note" role="status">Renova mês a mês. Cancele antes da renovação.</p>
+          </div>
+        </div>
+
+        <section class="plan-callout trial-offer" id="teste-de-7-dias" aria-labelledby="trial-title">
+          <div>
+            <h3 id="trial-title">Experimente antes de contratar</h3>
+            <p>Avalie os fluxos padrão da suíte com sua equipe por 7 dias. Fale com a gente para combinar a liberação e o início do teste.</p>
+          </div>
+          <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Gostaria%20de%20solicitar%20o%20teste%20de%207%20dias%20da%20su%C3%ADte%20CEO%20Club%20One%20para%20a%20minha%20cl%C3%ADnica." target="_blank" rel="noopener noreferrer" aria-label="Solicitar teste de 7 dias pelo WhatsApp em nova aba">Solicitar teste de 7 dias</a>
+        </section>
+
+        <div class="plan-grid" data-setup-price="390">
+          <article class="plan-card plan-featured" data-plan="suite" data-monthly-price="849" data-setup-price="790" aria-labelledby="plan-suite">
+            <h3 id="plan-suite">Suíte completa</h3>
+            <p class="plan-description">Se você precisa de três ou mais aplicativos, a suíte sai por menos que os avulsos.</p>
+            <p class="plan-price"><strong data-plan-price>R$ 849</strong><span data-plan-period>/mês</span></p>
+            <p class="plan-equivalent" id="plan-annual-equivalent" hidden>Equivale a R$ 707,50/mês na assinatura.</p>
+            <p class="plan-savings" id="plan-savings">R$ 377/mês a menos que os quatro avulsos.</p>
+            <p class="plan-first-charge"><span>Primeira cobrança com implantação</span><strong data-plan-first-charge>R$ 1.639</strong></p>
+            <a class="hero-catalog-link" href="#condicao-mentorados">Já é mentorado?</a>
+            <ul class="plan-features" aria-label="Aplicativos incluídos">
+              <li><strong>CRM</strong><span>Orçamentos e retornos</span></li>
+              <li><strong>ADM</strong><span>Etapas e manutenção</span></li>
+              <li><strong>Finance</strong><span>Cobranças e recebimentos</span></li>
+              <li><strong>CPE</strong><span>Próteses e materiais</span></li>
+            </ul>
+            <a class="button button-primary" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20One%2C%20no%20plano%20Su%C3%ADte%20completa." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club One, no plano Suíte completa em nova aba">Solicitar demonstração</a>
+          </article>
+
+          <article class="plan-card" data-plan="crm" data-monthly-price="299" aria-labelledby="plan-crm">
+            <h3 id="plan-crm">CEO Club CRM</h3>
+            <p class="plan-description">Organize os retornos do comercial por responsável e veja o histórico de cada orçamento.</p>
+            <p class="plan-price"><strong data-plan-price>R$ 299</strong><span data-plan-period>/mês</span></p>
+            <div class="plan-card-actions">
+              <p class="plan-first-charge"><span>Primeira cobrança com implantação</span><strong data-plan-first-charge>R$ 689</strong></p>
+              <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20CRM." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club CRM em nova aba">Solicitar demonstração</a>
+            </div>
+          </article>
+
+          <article class="plan-card" data-plan="adm" data-monthly-price="349" aria-labelledby="plan-adm">
+            <h3 id="plan-adm">CEO Club ADM</h3>
+            <p class="plan-description">Monte o planejamento por consulta e acompanhe as etapas do tratamento e da manutenção.</p>
+            <p class="plan-price"><strong data-plan-price>R$ 349</strong><span data-plan-period>/mês</span></p>
+            <div class="plan-card-actions">
+              <p class="plan-first-charge"><span>Primeira cobrança com implantação</span><strong data-plan-first-charge>R$ 739</strong></p>
+              <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20ADM." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club ADM em nova aba">Solicitar demonstração</a>
+            </div>
+          </article>
+
+          <article class="plan-card" data-plan="finance" data-monthly-price="329" aria-labelledby="plan-finance">
+            <h3 id="plan-finance">CEO Club Finance</h3>
+            <p class="plan-description">Veja quais parcelas estão em aberto e acompanhe negociações e recebimentos.</p>
+            <p class="plan-price"><strong data-plan-price>R$ 329</strong><span data-plan-period>/mês</span></p>
+            <div class="plan-card-actions">
+              <p class="plan-first-charge"><span>Primeira cobrança com implantação</span><strong data-plan-first-charge>R$ 719</strong></p>
+              <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20Finance." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club Finance em nova aba">Solicitar demonstração</a>
+            </div>
+          </article>
+
+          <article class="plan-card" data-plan="cpe" data-monthly-price="249" aria-labelledby="plan-cpe">
+            <h3 id="plan-cpe">CEO Club CPE</h3>
+            <p class="plan-description">Rastreie as próteses do laboratório à entrega e acompanhe materiais e pedidos de compra.</p>
+            <p class="plan-price"><strong data-plan-price>R$ 249</strong><span data-plan-period>/mês</span></p>
+            <div class="plan-card-actions">
+              <p class="plan-first-charge"><span>Primeira cobrança com implantação</span><strong data-plan-first-charge>R$ 639</strong></p>
+              <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20CPE." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club CPE em nova aba">Solicitar demonstração</a>
+            </div>
+          </article>
+        </div>
+
+        <section class="plan-callout mentor-offer" id="condicao-mentorados" aria-labelledby="mentor-offer-title">
+          <div>
+            <h3 id="mentor-offer-title">Já é mentorado da Dra. Luciana?</h3>
+            <p>Consulte com a equipe a condição da sua unidade usando o código da mentoria.</p>
+          </div>
+          <a class="button button-outline" href="https://wa.me/5515988401441?text=Ol%C3%A1!%20Sou%20mentorado(a)%20da%20Dra.%20Luciana%20e%20gostaria%20de%20consultar%20a%20condi%C3%A7%C3%A3o%20da%20su%C3%ADte%20CEO%20Club%20One%20para%20a%20minha%20unidade." target="_blank" rel="noopener noreferrer" aria-label="Consultar condição para mentorados pelo WhatsApp em nova aba">Consultar pelo WhatsApp</a>
+        </section>
+
+        <div class="plan-terms">
+          <div>
+            <h3>O que a licença inclui</h3>
+            <p>Uma unidade com até 15 contas individuais, suporte em horário comercial, correções e atualizações do plano.</p>
+          </div>
+          <div>
+            <h3>Implantação padrão</h3>
+            <p>Inclui configuração e treinamento inicial da equipe. Na tabela regular, a cobrança é única, de R$ 390 por aplicativo avulso ou R$ 790 pela suíte.</p>
+          </div>
+          <div id="personalizacao">
+            <h3>Regras da clínica e personalização</h3>
+            <p>Ajustes de regras ou fluxos específicos da clínica, personalizações, migrações e unidades adicionais têm orçamento à parte.</p>
+          </div>
+          <div id="custos-da-integracao">
+            <h3>Clinicorp e cobranças por uso</h3>
+            <p>As rotinas integradas exigem assinatura do Clinicorp e API habilitada. Esses custos e serviços por uso, como WhatsApp e boletos, são apresentados à parte na proposta.</p>
+            <a href="https://www.clinicorp.com/custos-adicionais" target="_blank" rel="noopener noreferrer">Consultar custos do Clinicorp</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq" id="duvidas" aria-labelledby="faq-title">
+      <div class="shell">
+        <header class="commercial-heading">
+          <h2 id="faq-title">Dúvidas frequentes</h2>
+        </header>
+        <div class="faq-list">
+          <details name="perguntas-ceo">
+            <summary>Como descubro qual aplicativo faz sentido para minha clínica?</summary>
+            <p>Abra <a href="#inicio">Descubra sua dor</a> e responda a 10 perguntas sobre a rotina da clínica. O resultado aponta a área com mais dificuldade e mostra o app que pode ajudar.</p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>Posso contratar somente um aplicativo?</summary>
+            <p>Sim. CRM, ADM, Finance e CPE têm licença individual. A Suíte completa reúne os quatro na mesma assinatura por unidade.</p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>O que está incluído na assinatura?</summary>
+            <p>A licença cobre até 15 contas individuais por unidade, suporte de uso em horário comercial, correções e atualizações. <a href="#personalizacao">Veja o que tem orçamento à parte</a></p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>Como funcionam os valores mensais e anuais?</summary>
+            <p>O plano mensal é renovado mês a mês e pode ser cancelado antes da renovação. A proposta anual dá 12 meses de acesso com pagamento único equivalente a 10 mensalidades, após a validação do piloto.</p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>Qual é a condição para mentorados da Dra. Luciana?</summary>
+            <p>A equipe confirma a condição da sua unidade com o código da mentoria. <a href="#condicao-mentorados">Consultar condição para mentorados</a></p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>Posso testar a suíte antes de contratar?</summary>
+            <p>Sim. <a href="#teste-de-7-dias">Solicite o teste de 7 dias</a> para combinar com a equipe o início do acesso e avaliar a suíte.</p>
+          </details>
+          <details name="perguntas-ceo">
+            <summary>Há cobrança por serviços além da licença?</summary>
+            <p>A tabela regular tem uma cobrança única de implantação. Ajustes de regras, personalizações e serviços de terceiros são orçados separadamente. <a href="#custos-da-integracao">Ver custos do Clinicorp e dos serviços por uso</a></p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-layout">
+      <div class="footer-brand">
+        <a class="brand" href="#inicio" aria-label="CEO Club One, voltar ao início">
+          <img class="brand-symbol" src="assets/logo-ceo-club.png" width="80" height="80" alt="">
+          <span class="brand-text"><span>CEO Club</span><strong>One</strong></span>
+        </a>
+        <p>Aplicativos de gestão para clínicas odontológicas.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Plataforma">
+        <h2>Plataforma</h2>
+        <a class="footer-link" href="#sobre">Sobre o Método CEO</a>
+        <a class="footer-link" href="#aplicativos">Aplicativos</a>
+        <a class="footer-link" href="#planos">Planos</a>
+        <a class="footer-link" href="#duvidas">Dúvidas frequentes</a>
+      </nav>
+      <nav class="footer-nav" id="suporte" aria-label="Atendimento">
+        <h2>Atendimento</h2>
+        <p class="support-status">A abertura de chamados sem cadastro pela Central de Suporte estará disponível em breve.</p>
+        <a class="footer-link" href="https://wa.me/5515988401441?text=Ol%C3%A1%21%20Gostaria%20de%20solicitar%20uma%20demonstra%C3%A7%C3%A3o%20do%20CEO%20Club%20One." target="_blank" rel="noopener noreferrer" aria-label="Solicitar demonstração do CEO Club One em nova aba">Solicitar demonstração</a>
+        <a class="footer-link" href="https://ceoclubmentoria.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Site da mentoria em nova aba">Site da mentoria</a>
+      </nav>
+    </div>
+  </footer>
+
+  <dialog class="site-dialog diagnosis" id="diagnosis" aria-labelledby="diagnosis-title">
+    <div class="dialog-heading">
+      <h2 id="diagnosis-title">Diagnóstico da clínica</h2>
+      <form method="dialog">
+        <button class="close-button" type="submit" aria-label="Fechar diagnóstico">×</button>
+      </form>
+    </div>
+    <div id="diagnosis-question-panel">
+      <div class="diagnosis-progress">
+        <p id="diagnosis-progress-label">Pergunta 1 de 10</p>
+        <progress class="diagnosis-bar" id="diagnosis-progress" max="10" value="1" aria-label="Andamento do diagnóstico"></progress>
+      </div>
+      <form id="diagnosis-form">
+        <fieldset class="diagnosis-field" aria-describedby="diagnosis-progress-label">
+          <legend class="diagnosis-question" id="diagnosis-question" tabindex="-1"></legend>
+          <p class="diagnosis-hint">Pense em um mês típico da sua clínica.</p>
+          <div class="diagnosis-options">
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="0" required> Nunca</label>
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="1"> Raramente</label>
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="2"> Às vezes</label>
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="3"> Frequentemente</label>
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="4"> Quase sempre</label>
+            <label class="diagnosis-option"><input type="radio" name="difficulty" value="na"> Não se aplica</label>
+          </div>
+        </fieldset>
+        <div class="diagnosis-controls">
+          <button class="button button-outline" type="button" id="diagnosis-previous" disabled>Voltar</button>
+          <button class="button button-primary" type="submit" id="diagnosis-next">Continuar</button>
+        </div>
+      </form>
+    </div>
+    <section id="diagnosis-results" aria-labelledby="diagnosis-result-title" hidden>
+      <div class="diagnosis-highlight">
+        <div>
+          <p id="diagnosis-result-label"></p>
+          <h3 id="diagnosis-result-title" tabindex="-1"></h3>
+        </div>
+        <strong class="diagnosis-result-percent" id="diagnosis-result-percent"></strong>
+      </div>
+      <div class="diagnosis-result-section" id="diagnosis-recommendations" hidden>
+        <h4>Aplicativos que podem ajudar</h4>
+        <div class="diagnosis-recommendation-list" id="diagnosis-recommendation-list"></div>
+      </div>
+      <div class="diagnosis-result-section">
+        <h4>Dificuldade por área</h4>
+        <ul class="diagnosis-scores" id="diagnosis-scores"></ul>
+        <p class="diagnosis-hint">Cada área tem sua escala de 0 a 100%. Respostas marcadas como “Não se aplica” ficam fora do cálculo.</p>
+      </div>
+      <div class="diagnosis-controls diagnosis-results-controls">
+        <button class="button button-outline" type="button" id="diagnosis-restart">Refazer diagnóstico</button>
+      </div>
+    </section>
+  </dialog>
+</body>
+</html>
