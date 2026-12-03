@@ -9,7 +9,7 @@ export const applications = Object.freeze({
 });
 export const isApp = (value) => Object.hasOwn(applications, value);
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-export const publicSupport = new URL("https://www.ceoclubmentoria.app.br/central-suporte/publico");
+export const publicSupport = new URL("https://www.ceoclubmentoria.app.br/central-suporte?formulario=publico");
 
 export async function api(action, data) {
   const options = {method: data === undefined ? "GET" : "POST", credentials: "same-origin", cache: "no-store", redirect: "error"};
