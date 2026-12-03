@@ -66,7 +66,7 @@ module.exports = async function hub(req, res) {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
-    const origin = readOrigin();
+    const origin = readOrigin(req.headers.host);
     const url = new URL(req.url, origin);
     const action = url.searchParams.get("action");
     if (!reads.has(action) && !writes.has(action)) reject(404, "Operação não encontrada.");
