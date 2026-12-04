@@ -4,14 +4,15 @@ const { createHash } = require("node:crypto");
 const { directoryAvailability, findProfiles } = require("../lib/hub-directory");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
-  encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, rpc
+  encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
 } = require("../lib/hub-auth");
 
 const reads = new Set(["session", "users", "launch", "authorize"]);
-const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "exchange", "introspect"]);
+const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "exchange", "introspect"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
 const appViews = { avera: ["integracoes"], nezva: ["acessos"], lyvra: ["integracoes"] };
+const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
 const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos", "aprovacoes"];
 function withAvailability(account, configs) {
   return { ...account, grants: account.grants.map(grant => ({
@@ -142,7 +143,22 @@ module.exports = async function hub(req, res) {
       return safeRedirect(res, target);
     }
     const session = sessionHash(req);
-    if (action === "session") return res.json({ user: withAvailability(await rpc("session", { tokenHash: session }), configs) });
+    if (action === "central-ticket-entry") {
+      if (!centralTicketViews.has(body.view)) reject(400, "Aba da Central inválida.");
+      const code = opaque();
+      await databaseRpc("hub_issue_central_ticket_entry", { p_session_hash: session, p_code_hash: digest(code) });
+      return res.json({ code });
+    }
+    if (action === "session") {
+      const user = await rpc("session", { tokenHash: session });
+      const centralStaff = user.grants.some(grant => grant.app === "central" && ["support", "approver"].includes(grant.role));
+      let centralTickets = false;
+      if (centralStaff) {
+        const role = await databaseRpc("hub_central_ticket_role", { p_session_hash: session }).catch(() => null);
+        centralTickets = role === "support" || role === "approver";
+      }
+      return res.json({ user: withAvailability(user, configs), centralTickets });
+    }
     if (action === "users") {
       const users = await rpc("users", { sessionHash: session });
       return res.json({ users, directories: await directoryAvailability(configs, session) });

@@ -42,3 +42,9 @@ Para vincular um perfil existente, escolha o aplicativo e use a busca pelo nome.
 Os scripts em `supabase/legacy-directory` instalam somente a consulta de perfis nos bancos próprios do AVERA/NEZVA, LYVRA, STERYA e RE-HUMAN. Registre um token independente por aplicativo, guarde o SHA-256 do token no banco de origem e o token correspondente no Vault da Central. A conexão no Hub referencia o segredo e a chave publicável do projeto de origem. A consulta exige uma sessão ativa do suporte do Hub e retorna somente nome, identificador, papel e unidades. A Central e a Mentoria pesquisam diretamente no banco da Central. O status do diretório independe da configuração que libera o login único em cada sistema.
 
 Chamados de uma unidade autorizam somente as atribuições daquela unidade. A quarta migração associa os identificadores clínicos do AVERA e do NEZVA às unidades de Salto e Sorocaba. Para perfis de alcance organizacional, o chamado deve usar **Hub · todas as unidades**. No STERYA os papéis existentes têm alcance de clínica: uma concessão mais estreita que o perfil local é recusada. Para mudar um perfil operacional existente com alcance mais amplo, compatibilize o papel e as unidades antes da entrada.
+
+## Fila de chamados
+
+A prévia do Hub mostra Chamados, Aprovações e Abrir chamado na Central de Suporte. Quando a conta tem permissão para usar a fila, `POST /api/hub?action=central-ticket-entry` emite um código de entrada de uso único, válido por até 60 segundos. O navegador envia o código diretamente à Central, que valida a sessão do Hub e cria uma sessão de chamados de até 30 minutos. O suporte encaminha pedidos de acesso e a aprovadora designada registra a decisão.
+
+A integração precisa das funções da migração `20261204142423_hub_central_ticket_sessions.sql` e da rota nativa `/api/central-suporte/hub-session`. Quando a fila ainda está em configuração para uma conta, o Hub mostra o atalho para a Central com o login nativo.
