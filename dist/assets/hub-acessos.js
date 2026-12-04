@@ -364,7 +364,7 @@ export async function showAccess(parent, params, central) {
   const ticketHelp = element("p","hint");
   ticketHelp.id = "formato-protocolo";
   approvedTicket.setAttribute("aria-describedby",ticketHelp.id);
-  ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. Pode ser CC-A1B2C3D4, CCA1B2C3D4 ou o UUID completo. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"));
+  ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. Pode ser CC-A1B2C3D4, CCA1B2C3D4 ou o UUID completo. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"),document.createTextNode(" · "),link("/suporte/?novo=1&sistema=cc-one&categoria=acesso","Abrir chamado de acesso"));
   const [identityLabel,identity] = check("Confirmei a identidade da pessoa titular da conta.");
   const save = button("Criar usuário e emitir código","primary");
   save.type = "submit";
