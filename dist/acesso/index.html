@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102449">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Área de acesso | CEO Club Hub</title>
+  <link rel="icon" href="/assets/logo-ceo-club.png">
+  <link rel="stylesheet" href="/assets/hub.css">
+  <script type="module" src="/assets/acesso.js"></script>
+</head>
+<body class="auth-page">
+  <main class="auth-layout">
+    <div class="auth-brand">
+      <a href="/" class="wordmark"><img src="/assets/logo-ceo-club.png" alt=""><span>CEO Club <b>Hub</b></span></a>
+      <img src="/assets/hero.webp" class="auth-art" alt="">
+    </div>
+    <div class="auth-panel">
+      <section aria-labelledby="title" class="auth-card">
+        <a href="/" class="subtle-link">Página inicial</a>
+        <h1 id="title">Área de acesso</h1>
+        <p id="intro" class="intro">Entre com seu usuário do CEO Club Hub.</p>
+        <form id="login" method="post" class="form-stack">
+          <label>Usuário<input name="username" required maxlength="100" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="seunome@ceoclubhub"></label>
+          <label id="code-field" hidden>Código do suporte<input name="code" autocomplete="one-time-code" maxlength="128" spellcheck="false" autocapitalize="none" disabled></label>
+          <label><span id="password-label">Senha</span><input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+          <label id="confirm-field" hidden>Confirmar nova senha<input name="confirmation" type="password" maxlength="128" autocomplete="new-password" disabled></label>
+          <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+          <button id="submit" class="primary" type="submit">Entrar</button>
+        </form>
+        <nav aria-label="Opções de acesso" class="auth-options">
+          <a href="/acesso/?modo=senha" id="recover">Esqueci a senha</a>
+          <a href="/acesso/?modo=ativar" id="activate">Ativar acesso</a>
+          <a href="/acesso/" id="back" hidden>Voltar para o login</a>
+        </nav>
+        <a class="support-link" id="contact" href="/suporte/?novo=1&amp;sistema=cc-one">Falar com suporte</a>
+        <noscript>Ative o JavaScript para entrar no Hub.</noscript>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

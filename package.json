@@ -1,0 +1,21 @@
+{
+  "name": "ceo-club-hub",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "build": "npm run typecheck && esbuild src/support/index.tsx --bundle --format=esm --jsx=automatic --target=es2022 --minify --outfile=dist/assets/central-support.js",
+    "typecheck": "tsc -p tsconfig.support.json"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.3",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  }
+}
