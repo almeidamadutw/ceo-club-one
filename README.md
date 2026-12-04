@@ -1,4 +1,4 @@
-# CEO Club One
+# CEO Club Hub
 
 Central de aplicativos do CEO Club para clínicas odontológicas. A landing usa HTML, CSS e JavaScript. A abertura segue a direção visual da plataforma de membros da Mentoria, com tipografia serifada, fundo azul-marinho e a arte 3D do infinito em `dist/assets/hero.webp`. O símbolo oficial em `dist/assets/logo-ceo-club.png` é mantido no repositório site-ceo-hub em `public/images/logo-ceo-club.png`.
 
