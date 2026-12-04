@@ -1,4 +1,4 @@
-import {applications, api, element, isApp, link, loginPath, notice, publicSupport, uuid} from "./hub-common.js";
+import {accountSectors, applications, api, element, isApp, link, loginPath, notice, publicSupport, uuid} from "./hub-common.js";
 import {showAccess} from "./hub-acessos.js";
 
 const $ = selector => document.querySelector(selector);
@@ -201,7 +201,7 @@ async function init() {
   $("#enter").hidden = Boolean(user);
   if (user) {
     $("#side-name").textContent = user.displayName || user.username;
-    $("#side-sector").textContent = user.sector || user.username;
+    $("#side-sector").textContent = accountSectors(user).join(" · ") || user.username;
     $("#avatar").textContent = (user.displayName || user.username).trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase();
     $("#menu-access").hidden = $("#menu-integrations").hidden = !user.isSupport;
   } else $(".side-person").hidden = true;
