@@ -10,6 +10,7 @@ const {
 const reads = new Set(["session", "users", "launch", "authorize"]);
 const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "exchange", "introspect"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
+const shortTicket = /^CC-?([\da-f]{8})$/i;
 const appViews = { avera: ["integracoes"], nezva: ["acessos"], lyvra: ["integracoes"] };
 const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos", "aprovacoes"];
 function withAvailability(account, configs) {
@@ -151,8 +152,10 @@ module.exports = async function hub(req, res) {
       if (!actor?.isSupport) reject(403, "Somente o suporte pode consultar o diretório.");
       return res.json({ profiles: await findProfiles(configs, body, session) });
     }
-    const ticketId = body.ticketId;
-    if (!uuidPattern.test(ticketId || "")) reject(400, "Informe o chamado aprovado.");
+    const reference = typeof body.ticketId === "string" ? body.ticketId.trim() : "";
+    const protocol = shortTicket.exec(reference);
+    if (!protocol && !uuidPattern.test(reference)) reject(400, "Informe o protocolo da Central no formato CC-XXXXXXXX.");
+    const ticketId = protocol ? "CC-" + protocol[1].toUpperCase() : reference;
     const data = { sessionHash: session, ticketId, username: username(body.username) };
     if (action !== "issue-code") Object.assign(data, accountFields(body));
     if (action === "update-access") {
