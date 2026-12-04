@@ -46,7 +46,7 @@ function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
 
-function makePicker(onSelected, onUnavailable, central, usesDirectory) {
+function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentral) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label","Selecionar perfil do sistema");
   const title = element("h2","","Selecionar perfil");
@@ -67,7 +67,9 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory) {
   const frame = document.createElement("iframe");
   frame.title = "Perfis cadastrados na Central";
   frame.referrerPolicy = "no-referrer";
-  dialog.append(header,form,frame);
+  const skip = button("Continuar sem perfil da Central");
+  skip.onclick = () => {dialog.close(); skipCentral();};
+  dialog.append(header,form,frame,skip);
   let selectedApp = "";
   let sequence = 0;
 
@@ -137,6 +139,7 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory) {
   return {dialog,available:id=>usesDirectory(id)||Boolean(!directoryApps.has(id)&&central?.ready&&central.origin),open(id,initialUnit,initialName) {
     selectedApp = id;
     const isDirectory = usesDirectory(id);
+    skip.hidden = id !== "central";
     title.textContent = "Perfil · " + applications[id].name;
     frame.hidden = isDirectory;
     form.hidden = !isDirectory;
@@ -192,6 +195,9 @@ export async function showAccess(parent, params, central) {
   let previousPrimary = "";
   const [enabledField,enabled] = check("Conta habilitada",true);
   const grants = element("div");
+  const centralOptions = element("details");
+  const centralSummary = element("summary");
+  centralOptions.append(centralSummary,element("p","hint","Vincule um perfil à Central se a pessoa precisar acompanhar ou atender chamados. Os aplicativos podem ser liberados separadamente."));
   const rows = new Map();
   let directories = {};
   const usesDirectory = id => directories[id] ?? directoryApps.has(id);
@@ -208,14 +214,21 @@ export async function showAccess(parent, params, central) {
     const row = rows.get(app);
     row.searchFailed = true;
     row.update();
-  },central,usesDirectory);
+  },central,usesDirectory,skipCentral);
+  function skipCentral() {
+    const row = rows.get("central");
+    row.toggle.checked = false;
+    row.update();
+    centralOptions.open = false;
+    centralSummary.focus();
+  }
   parent.append(picker.dialog);
   const grantHeading = element("div");
   grantHeading.append(element("h2","","Aplicativos e unidades"),element("p","hint","Você pode criar a conta agora e vincular os aplicativos depois."));
   for (const id of Object.keys(applications).sort((a,b)=>alphabetical(applications[a].name,applications[b].name))) {
     const app = applications[id];
     const wrapper = element("div","grant");
-    const [toggleLabel,toggle] = check(app.name);
+    const [toggleLabel,toggle] = check(id === "central" ? "Conceder acesso à Central de Suporte" : app.name);
     const details = element("div","grant-details");
     const mode = select("vinculo",[["existing","Vincular perfil existente"],["new","Novo perfil neste aplicativo"]]);
     const modeField = label("Vínculo com o aplicativo",mode);
@@ -255,11 +268,12 @@ export async function showAccess(parent, params, central) {
     grantFields.append(label("Perfil de acesso",role),label("Unidades liberadas",units));
     const existingFields = element("div","grant-details");
     const pick = button("Selecionar perfil pelo nome");
-    const later = button("Vincular este aplicativo depois");
+    const later = button(id === "central" ? "Continuar sem perfil da Central" : "Vincular este aplicativo depois");
     const guidance = element("p","hint");
     guidance.setAttribute("aria-live","polite");
     pick.onclick = () => picker.open(id,splitUnits(units.value)[0],selection.name || displayName.value);
     later.onclick = () => {
+      if (id === "central") return skipCentral();
       toggle.checked = false;
       update();
       toggle.focus();
@@ -279,6 +293,10 @@ export async function showAccess(parent, params, central) {
     const update = () => {
       const linked = toggle.checked && !wrapper.hidden;
       const isNew = mode.value === "new";
+      if (id === "central") {
+        const roleName = roleNames[role.value] || role.value;
+        centralSummary.textContent = "Central de Suporte · opcional" + (linked ? " · " + (roleName || "vínculo selecionado") : "");
+      }
       details.hidden = !linked;
       details.querySelectorAll("input,select,button").forEach(control => {control.disabled = !linked;});
       mode.disabled = !linked || Boolean(mode.dataset.saved);
@@ -294,7 +312,7 @@ export async function showAccess(parent, params, central) {
         ? "Busca por nome indisponível para este aplicativo. " + (selection.subject ? "O vínculo atual está preservado." : "Você pode vincular esse aplicativo depois. Use “Novo perfil neste aplicativo” somente para quem ainda não tem cadastro.")
         : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Busque a pessoa pelo nome e confira as unidades antes de vincular.";
       guidance.hidden = !guidance.textContent;
-      later.hidden = Boolean(selection.subject) || (configured && !failed);
+      later.hidden = Boolean(selection.subject) || (id !== "central" && configured && !failed);
       later.disabled = !linked || isNew || later.hidden;
       const showScope = isNew || Boolean(selection.subject);
       grantFields.hidden = unitOptions.hidden = !showScope;
@@ -326,11 +344,12 @@ export async function showAccess(parent, params, central) {
     role.onchange = toggle.onchange = update;
     update();
     wrapper.append(toggleLabel,details);
-    grants.append(wrapper);
+    (id === "central" ? centralOptions : grants).append(wrapper);
     rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,mode,area,tenant,lab,searchFailed:false});
   }
   const applySectors = () => {
     additional.hidden = !sector.value;
+    centralOptions.hidden = !sector.value;
     for (const [name,{field,control}] of sectorChecks) {
       field.hidden = name === sector.value;
       control.disabled = !sector.value || name === sector.value;
@@ -374,7 +393,7 @@ export async function showAccess(parent, params, central) {
   const result = element("div","code-box");
   result.hidden = true;
   result.setAttribute("role","status");
-  form.append(fields,additional,enabledField,grantHeading,grants,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,actions,result);
+  form.append(fields,additional,enabledField,grantHeading,grants,centralOptions,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,actions,result);
   layout.append(form);
   let users = new Map();
   let busy = false;
@@ -399,6 +418,7 @@ export async function showAccess(parent, params, central) {
     issue.disabled = !account?.enabled;
     issue.textContent = account?.activated ? "Emitir código de recuperação" : "Emitir código de ativação";
     const existing = new Map((account?.grants || []).map(grant => [grant.app,grant]));
+    centralOptions.open = false;
     for (const [id,row] of rows) {
       const grant = existing.get(id);
       row.toggle.checked = Boolean(grant);
@@ -442,6 +462,7 @@ export async function showAccess(parent, params, central) {
       const selected = selectedSectors();
       for (const [app,row] of rows) {
         if (!sectorsAllow(selected,app) || !row.toggle.checked || row.mode.value !== "existing" || uuid.test(row.selection.subject)) continue;
+        if (app === "central") centralOptions.open = true;
         notice(status,"Selecione pelo nome o perfil existente no " + applications[app].name + " ou vincule este aplicativo depois.");
         (row.pick.hidden ? row.later : row.pick).focus();
         return;
