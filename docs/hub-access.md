@@ -12,6 +12,8 @@ O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda o login, 
 
 O suporte provisiona a conta e emite códigos de ativação e recuperação na Central, por chamado aprovado que identifique o usuário. Os códigos são de uso único, vencem em 15 minutos e são devolvidos uma única vez para entrega privada. A senha é definida pelo próprio usuário. Após uma recuperação, todas as sessões anteriores expiram, incluindo as dos aplicativos ligados ao Hub. A alteração de setor, unidade ou vínculo também encerra as sessões do usuário. O cadastro no setor Suporte não concede administração de acessos. Essa permissão depende da autorização interna de suporte e do perfil ativo vinculado à Central.
 
+Em **Chamado aprovado**, o suporte pode informar o protocolo exibido na Central, como `CC-1234ABCD`, com ou sem hífen. O identificador completo também é aceito. A Central continua verificando o usuário alvo, o tipo de solicitação, as unidades e a aprovação antes de salvar o acesso.
+
 ## Primeiro acesso e perfis existentes
 
 Em **Central de Suporte → Acessos**, escolha o setor principal e marque os setores adicionais da pessoa. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Aplicativos e unidades**, marque o AVERA e o RE-HUMAN e configure separadamente o perfil e as unidades de cada um. Salve com o chamado aprovado para o login. Use o escopo **Hub · todas as unidades** quando a configuração incluir Salto e Sorocaba.
