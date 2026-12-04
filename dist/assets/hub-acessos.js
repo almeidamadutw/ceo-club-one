@@ -1,4 +1,4 @@
-import {accountSectors, api, applications, canonicalUsername, element, link, notice, uuid} from "./hub-common.js";
+import {accountSectors, api, applications, canonicalUsername, element, link, normalizeTicket, notice, uuid} from "./hub-common.js";
 
 const sectorApps = {
   "Administrativo / Clínico":["nezva"], "CRC / Comercial":["avera"], "Direção":null,
@@ -350,10 +350,21 @@ export async function showAccess(parent, params, central) {
     previousPrimary = sector.value;
     applySectors();
   });
-  const approvedTicket = input("ticketId",{required:true,pattern:uuidFieldPattern,placeholder:"Protocolo completo",maxLength:36});
-  if (uuid.test(params.get("ticket") || "")) approvedTicket.value = params.get("ticket");
+  const approvedTicket = input("ticketId",{required:true,placeholder:"CC-A1B2C3D4",spellcheck:false,autocapitalize:"characters"});
+  approvedTicket.value = normalizeTicket(params.get("ticket"));
+  const validateTicket = () => {
+    approvedTicket.setCustomValidity(approvedTicket.value && !normalizeTicket(approvedTicket.value)
+      ? "Digite o protocolo com CC e os oito caracteres, como CC-A1B2C3D4, ou cole o UUID completo do chamado." : "");
+  };
+  approvedTicket.oninput = validateTicket;
+  approvedTicket.onchange = () => {
+    const reference = normalizeTicket(approvedTicket.value);
+    if (reference) approvedTicket.value = reference;
+  };
   const ticketHelp = element("p","hint");
-  ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"));
+  ticketHelp.id = "formato-protocolo";
+  approvedTicket.setAttribute("aria-describedby",ticketHelp.id);
+  ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. Pode ser CC-A1B2C3D4, CCA1B2C3D4 ou o UUID completo. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"));
   const [identityLabel,identity] = check("Confirmei a identidade da pessoa titular da conta.");
   const save = button("Criar usuário e emitir código","primary");
   save.type = "submit";
@@ -436,6 +447,7 @@ export async function showAccess(parent, params, central) {
         return;
       }
     }
+    validateTicket();
     if (!approvedTicket.reportValidity()) return;
     if (action !== "update-access" && !identity.checked) {
       notice(status,"Confirme a identidade da pessoa antes de emitir o código.");
@@ -448,7 +460,7 @@ export async function showAccess(parent, params, central) {
     result.replaceChildren();
     notice(status,"");
     const account = users.get(choose.value);
-    const body = {username:target,ticketId:approvedTicket.value.trim()};
+    const body = {username:target,ticketId:normalizeTicket(approvedTicket.value)};
     if (action !== "update-access") body.identityConfirmed = true;
     if (action === "issue-code") body.purpose = account.activated ? "reset" : "activate";
     else {
