@@ -18,6 +18,8 @@ Em **Chamado aprovado**, o suporte pode informar o protocolo exibido na Central,
 
 Em **Central de Suporte → Acessos**, escolha o setor principal e marque os setores adicionais da pessoa. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Aplicativos e unidades**, marque o AVERA e o RE-HUMAN e configure separadamente o perfil e as unidades de cada um. Salve com o chamado aprovado para o login. Use o escopo **Hub · todas as unidades** quando a configuração incluir Salto e Sorocaba.
 
+O vínculo da pessoa com a Central de Suporte é opcional. Se ela só precisa dos aplicativos do seu setor, deixe **Central de Suporte · opcional** desmarcada. O campo **Chamado aprovado** identifica a autorização do suporte para a operação.
+
 Em um chamado aprovado para a criação ou edição da conta, o suporte pode selecionar o cadastro de um novo perfil no aplicativo. O Hub reserva o UUID desse usuário na mesma transação do vínculo. AVERA e NEZVA compartilham o mesmo UUID. Mentoria e Central também compartilham um UUID. Remover e restabelecer uma permissão conserva essa identidade.
 
 Para um novo perfil, o formulário envia `{app,role,units,provision:{kind:"new"}}`. No LYVRA, o papel `membro` precisa de uma área entre `invoices`, `collections` e `reminders`. No STERYA, informe `tenantId`. O papel `laboratorio` exige ainda `laboratoryId`. No RE-HUMAN, o colaborador recebe exatamente uma unidade. A sessão devolve o UUID reservado e as opções de provisionamento para o servidor do aplicativo, que cria o perfil no primeiro acesso, de forma idempotente e com vínculo ao ID da pessoa no Hub.
