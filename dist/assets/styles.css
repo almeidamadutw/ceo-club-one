@@ -1097,3 +1097,14 @@ section[id], .app-card, .plan-card h3[id], .plan-terms > [id] { scroll-margin-to
   .button-diagnosis:hover, .hero-visual:hover .hero-art { translate: none; }
   .hero-art, .hero-art::after { animation: none; }
 }
+
+.header-access {
+  justify-self: end;
+  white-space: nowrap;
+  min-height: 2.75rem;
+  padding-inline: clamp(.65rem, 2vw, 1rem);
+}
+
+@media (max-width: 48rem) {
+  .header-access { grid-column: 2; grid-row: 1; }
+}
