@@ -11,6 +11,7 @@ const appHref = id => "/espaco/?" + new URLSearchParams({app: id});
 let user = null;
 let sessionUnavailable = false;
 let grants = new Map();
+let centralTickets = false;
 
 function logo(id) {
   const img = document.createElement("img");
@@ -124,11 +125,64 @@ function publicTicket() {
   showFrame(url.toString(), "Abrir chamado");
 }
 
+function ticketStaff() {
+  return user?.isSupport === true || grants.get("central")?.role === "approver";
+}
+
+function nativeQueue(view, title) {
+  const url = new URL("https://www.ceoclubmentoria.app.br/central-suporte");
+  if (view !== "chamados") url.searchParams.set("aba",view);
+  if (uuid.test(params.get("ticket") || "")) url.searchParams.set("ticket",params.get("ticket"));
+  const direct = link(url.href,"Abrir " + title.toLocaleLowerCase("pt-BR") + " na Central","primary");
+  direct.target = "_top";
+  panel.append(heading(title,view === "aprovacoes" ? "Consulte os chamados que aguardam a decisão da responsável." : "Consulte os chamados e acompanhe o andamento."));
+  if (!centralTickets) return panel.append(direct);
+
+  const enter = element("button","primary",direct.textContent);
+  enter.type = "button";
+  const feedback = element("p","notice");
+  feedback.hidden = true;
+  feedback.setAttribute("role","status");
+  direct.className = "secondary";
+  direct.textContent = "Entrar pela Central";
+  direct.hidden = true;
+  enter.onclick = async () => {
+    enter.disabled = true;
+    notice(feedback,"");
+    try {
+      const {code} = await api("central-ticket-entry",{view});
+      if (typeof code !== "string" || !code) throw new Error("A Central não retornou o código de entrada.");
+      const form = document.createElement("form");
+      form.hidden = true;
+      form.method = "post";
+      form.target = "_top";
+      form.action = "https://www.ceoclubmentoria.app.br/api/central-suporte/hub-session";
+      for (const [name,value] of Object.entries({code,view})) {
+        const field = document.createElement("input");
+        Object.assign(field,{type:"hidden",name,value});
+        form.append(field);
+      }
+      document.body.append(form);
+      window.addEventListener("pagehide",() => form.remove(),{once:true});
+      form.submit();
+      direct.hidden = false;
+    } catch (error) {
+      notice(feedback,error.message);
+      direct.hidden = false;
+    } finally {
+      enter.disabled = false;
+    }
+  };
+  panel.append(enter,feedback,direct);
+}
+
 function selectSupportNav() {
   const privileged = user?.isSupport;
   const access = tab === "acessos" || tab === "gerenciar-acessos";
   const integrations = tab === "integracoes";
-  active(access && privileged ? $("#menu-access") : integrations && privileged ? $("#menu-integrations") : $("#menu-tickets"));
+  const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
+    access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" : "#menu-tickets";
+  active($(current));
   return {privileged, access, integrations};
 }
 function toolLinks(links) {
@@ -147,9 +201,10 @@ function openSupport() {
     return publicTicket();
   }
   if (!user) {
-    if (sessionUnavailable) panel.append(heading("Central de Suporte", "O login está indisponível no momento. Você pode abrir um chamado abaixo."));
-    else if (params.has("ticket") || tab) return location.replace(loginPath(location.pathname + location.search));
-    return publicTicket();
+    if (!sessionUnavailable && (params.has("ticket") || tab)) return location.replace(loginPath(location.pathname + location.search));
+    panel.append(heading("Central de Suporte",sessionUnavailable ? "A consulta à sua sessão está indisponível. Você ainda pode abrir um chamado." : "Entre no Hub para consultar seus chamados."),
+      link(loginPath(location.pathname + location.search),"Entrar para consultar chamados","primary"),link("/suporte/?novo=1","Abrir chamado","secondary"));
+    return;
   }
   const authorizedTools = [
     ["avera","integracoes","Clinicorp no AVERA"],
@@ -171,12 +226,17 @@ function openSupport() {
   }
   if (access) return showAccess(panel, params, grants.get("central"));
   const central = grants.get("central");
+  const view = integrations ? "integracoes" : tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
+  const labels = {integracoes:"Integrações", acessos:"Pedidos de acesso", aprovacoes:"Aprovações", chamados:"Chamados"};
+  if (view === "aprovacoes" && !ticketStaff()) {
+    panel.append(heading("Aprovações","A consulta das aprovações é reservada à equipe de suporte e à responsável pelas decisões."),link("/suporte/?aba=chamados","Ir para chamados","secondary"));
+    return;
+  }
   if (!central?.ready) {
+    if (view !== "integracoes" && ticketStaff()) return nativeQueue(view,labels[view]);
     panel.append(heading("Central de Suporte", central ? "A consulta de chamados está em integração com o Hub." : "Abra um chamado para falar com a equipe."), link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "primary"));
     return;
   }
-  const view = integrations ? "integracoes" : tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
-  const labels = {integracoes:"Integrações", acessos:"Pedidos de acesso", aprovacoes:"Aprovações", chamados:"Chamados"};
   showFrame(launch("central",view),labels[view]);
 }
 
@@ -184,6 +244,7 @@ async function init() {
   try {
     const result = await api("session");
     user = result.user;
+    centralTickets = result.centralTickets === true || user?.centralTickets === true;
   } catch (error) {
     sessionUnavailable = error.status !== 401;
     if (!support && sessionUnavailable) {
@@ -204,6 +265,7 @@ async function init() {
     $("#side-sector").textContent = accountSectors(user).join(" · ") || user.username;
     $("#avatar").textContent = (user.displayName || user.username).trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase();
     $("#menu-access").hidden = $("#menu-integrations").hidden = !user.isSupport;
+    $("#menu-approvals").hidden = !ticketStaff();
   } else $(".side-person").hidden = true;
   for (const id of Object.keys(applications)) {
     if (id === "central" || !grants.has(id)) continue;
