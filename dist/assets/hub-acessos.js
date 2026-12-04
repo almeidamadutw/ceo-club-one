@@ -1,4 +1,4 @@
-import {api, applications, canonicalUsername, element, link, notice, uuid} from "./hub-common.js";
+import {accountSectors, api, applications, canonicalUsername, element, link, notice, uuid} from "./hub-common.js";
 
 const sectorApps = {
   "Administrativo / Clínico":["nezva"], "CRC / Comercial":["avera"], "Direção":null,
@@ -7,7 +7,10 @@ const sectorApps = {
 };
 const roleNames = {member:"Equipe", leader:"Liderança", support:"Suporte", requester:"Solicitante", approver:"Aprovador", operator:"Operação", admin:"Administração", rh:"RH", ceo:"CEO", laboratorio:"Laboratório"};
 const alphabetical = (a,b) => a.localeCompare(b,"pt-BR",{sensitivity:"base"});
-const sectorAllows = (sector,id) => Object.hasOwn(sectorApps,sector) && (id === "central" || !sectorApps[sector] || sectorApps[sector].includes(id));
+const sectorsInOrder = Object.keys(sectorApps).sort(alphabetical);
+function sectorsAllow(sectors, app) {
+  return sectors.some(sector => Object.hasOwn(sectorApps,sector) && (app === "central" || !sectorApps[sector] || sectorApps[sector].includes(app)));
+}
 function label(text, control) {
   const field = element("label","",text);
   field.append(control);
@@ -142,7 +145,7 @@ function makePicker(onSelected, central) {
 export async function showAccess(parent, params, central) {
   const layout = element("section","admin-layout");
   const title = element("div","heading");
-  title.append(element("h1","","Acessos do Hub"),element("p","","Crie usuários, vincule os aplicativos do setor e emita códigos de uso único."));
+  title.append(element("h1","","Acessos do Hub"),element("p","","Crie usuários, libere aplicativos por setor e emita códigos de uso único."));
   const status = element("p","notice");
   status.setAttribute("role","status");
   status.hidden = true;
@@ -153,10 +156,26 @@ export async function showAccess(parent, params, central) {
   form.append(label("Conta do Hub",choose));
   const username = input("username",{required:true,placeholder:"seunome@ceoclubhub",maxLength:64,autocapitalize:"none",spellcheck:false});
   const displayName = input("displayName",{required:true,maxLength:120});
-  const sector = select("sector",[["","Escolha o setor"],...Object.keys(sectorApps).sort(alphabetical).map(s=>[s,s])]);
+  const sector = select("sector",[["","Escolha o setor"],...sectorsInOrder.map(s=>[s,s])]);
   sector.required = true;
   const fields = element("div","fields");
-  fields.append(label("Usuário",username),label("Nome",displayName),label("Setor",sector));
+  fields.append(label("Usuário",username),label("Nome",displayName),label("Setor principal",sector));
+  const additional = element("fieldset","additional-sectors");
+  additional.append(element("legend","","Setores adicionais"));
+  const choices = element("div","unit-options");
+  const sectorChecks = new Map();
+  for (const name of sectorsInOrder) {
+    const [field,control] = check(name);
+    control.value = name;
+    choices.append(field);
+    sectorChecks.set(name,{field,control});
+  }
+  additional.append(choices);
+  function selectedSectors() {
+    const extras = sectorsInOrder.filter(name => name !== sector.value && sectorChecks.get(name).control.checked);
+    return sector.value ? [sector.value,...extras] : [];
+  }
+  let previousPrimary = "";
   const [enabledField,enabled] = check("Conta habilitada",true);
   const grants = element("div");
   const rows = new Map();
@@ -236,7 +255,7 @@ export async function showAccess(parent, params, central) {
     if (id === "sterya") extraFields.append(tenantField,labField);
     details.append(existingFields,grantFields,unitOptions,extraFields);
     const update = () => {
-      const linked = toggle.checked;
+      const linked = toggle.checked && !wrapper.hidden;
       const isNew = mode.value === "new";
       details.hidden = !linked;
       details.querySelectorAll("input,select,button").forEach(control => {control.disabled = !linked;});
@@ -263,14 +282,27 @@ export async function showAccess(parent, params, central) {
     grants.append(wrapper);
     rows.set(id,{wrapper,toggle,update,subject,role,units,picked,manual,syncChecks,mode,area,tenant,lab});
   }
-  const applySector = () => {
+  const applySectors = () => {
+    additional.hidden = !sector.value;
+    for (const [name,{field,control}] of sectorChecks) {
+      field.hidden = name === sector.value;
+      control.disabled = !sector.value || name === sector.value;
+    }
+    const selected = selectedSectors();
     for (const [id,row] of rows) {
-      const allowed = sectorAllows(sector.value,id);
+      const allowed = sectorsAllow(selected,id);
       row.wrapper.hidden = !allowed;
-      if (!allowed) {row.toggle.checked = false; row.update();}
+      row.update();
     }
   };
-  sector.addEventListener("change",applySector);
+  choices.addEventListener("change",applySectors);
+  sector.addEventListener("change",() => {
+    const promoted = sectorChecks.get(sector.value)?.control;
+    if (promoted?.checked && previousPrimary) sectorChecks.get(previousPrimary).control.checked = true;
+    if (promoted) promoted.checked = false;
+    previousPrimary = sector.value;
+    applySectors();
+  });
   const approvedTicket = input("ticketId",{required:true,pattern:uuidFieldPattern,placeholder:"Protocolo completo",maxLength:36});
   if (uuid.test(params.get("ticket") || "")) approvedTicket.value = params.get("ticket");
   const ticketHelp = element("p","hint");
@@ -284,7 +316,7 @@ export async function showAccess(parent, params, central) {
   const result = element("div","code-box");
   result.hidden = true;
   result.setAttribute("role","status");
-  form.append(fields,enabledField,grantHeading,grants,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,actions,result);
+  form.append(fields,additional,enabledField,grantHeading,grants,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,actions,result);
   layout.append(form);
   let users = new Map();
   let busy = false;
@@ -296,7 +328,10 @@ export async function showAccess(parent, params, central) {
     username.value = account?.username || "";
     username.readOnly = Boolean(account);
     displayName.value = account?.displayName || "";
-    sector.value = account?.sector || "";
+    const savedSectors = accountSectors(account);
+    sector.value = account?.sector || savedSectors[0] || "";
+    previousPrimary = sector.value;
+    for (const [name,{control}] of sectorChecks) control.checked = name !== sector.value && savedSectors.includes(name);
     enabledField.hidden = !account;
     enabled.checked = account?.enabled ?? true;
     identity.checked = false;
@@ -322,7 +357,7 @@ export async function showAccess(parent, params, central) {
       row.manual.open = !picker.available(id);
       row.update();
     }
-    applySector();
+    applySectors();
   }
   async function refresh(target) {
     const payload = await api("users");
@@ -363,7 +398,8 @@ export async function showAccess(parent, params, central) {
     else {
       body.displayName = displayName.value.trim();
       body.sector = sector.value;
-      body.grants = [...rows.entries()].filter(([id,row])=>sectorAllows(sector.value,id)&&row.toggle.checked).map(([app,row])=>{
+      body.sectors = selectedSectors();
+      body.grants = [...rows.entries()].filter(([id,row])=>sectorsAllow(body.sectors,id)&&row.toggle.checked).map(([app,row])=>{
         const grant = {app,role:row.role.value,units:splitUnits(row.units.value)};
         if (row.mode.value === "new") {
           const provision = {kind:"new"};
