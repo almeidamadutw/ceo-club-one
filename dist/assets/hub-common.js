@@ -7,6 +7,11 @@ export const applications = Object.freeze({
   sterya: {name: "STERYA", title: "CEO Club CPE", description: "Laboratórios, próteses e materiais", logo: "sterya.svg", roles: ["equipe", "gestor", "laboratorio", "suporte"]},
   central: {name: "Central de Suporte", roles: ["requester", "approver", "support"]}
 });
+export function accountSectors(account) {
+  const other = Array.isArray(account?.sectors) ? account.sectors : [];
+  return [...new Set([account?.sector, ...other].filter(sector => typeof sector === "string" && sector))];
+}
+
 export const isApp = (value) => Object.hasOwn(applications, value);
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const publicSupport = new URL("https://www.ceoclubmentoria.app.br/central-suporte?formulario=publico");
