@@ -46,7 +46,7 @@ function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
 
-function makePicker(onSelected, central) {
+function makePicker(onSelected, onUnavailable, central, usesDirectory) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label","Selecionar perfil do sistema");
   const title = element("h2","","Selecionar perfil");
@@ -54,7 +54,7 @@ function makePicker(onSelected, central) {
   const header = element("div","picker-heading");
   header.append(title,close);
   const form = element("form","form-stack");
-  const units = select("unidade",[["salto","Salto"],["sorocaba","Sorocaba"]]);
+  const units = select("unidade",[]);
   const search = input("busca",{type:"search",required:true,minLength:2,maxLength:80,placeholder:"Nome do colaborador"});
   const controls = element("div","fields");
   const submit = button("Buscar");
@@ -86,7 +86,7 @@ function makePicker(onSelected, central) {
   });
   form.onsubmit = async event => {
     event.preventDefault();
-    if (!directoryApps.has(selectedApp) || submit.disabled) return;
+    if (!usesDirectory(selectedApp) || submit.disabled) return;
     clearResults();
     const query = search.value.trim();
     if (query.length < 2) {status.textContent = "Digite ao menos duas letras do nome."; return;}
@@ -105,34 +105,48 @@ function makePicker(onSelected, central) {
       for (const profile of profiles) {
         const item = button("","profile-choice");
         item.append(element("strong","",profile.name),element("span","hint",(roleNames[profile.role] || profile.role)+" · "+profile.units.map(unitLabel).join(", ")));
-        if (profiles.some(other=>other!==profile&&other.name===profile.name)) item.append(element("small","hint","ID · "+profile.subject));
+        const indistinguishable = profiles.some(other => other !== profile && alphabetical(other.name,profile.name) === 0 &&
+          other.role === profile.role && [...other.units].sort().join(",") === [...profile.units].sort().join(","));
+        if (indistinguishable) {
+          item.disabled = true;
+          item.append(element("small","hint","Dois cadastros têm esse nome, perfil e unidades. Confira a identificação no aplicativo antes de vincular."));
+        }
         item.onclick = () => {onSelected(id,profile);dialog.close();};
         results.append(item);
       }
     } catch (error) {
-      if (request === sequence && dialog.open) status.textContent = error.message;
+      if (request === sequence && dialog.open) {
+        status.textContent = error.message;
+        if (error.status === 502 || error.status === 503) {
+          status.textContent = "A busca por nome no " + applications[id].name + " está indisponível. Tente novamente ou vincule o aplicativo depois.";
+          onUnavailable(id);
+        }
+      }
     } finally {
       if (request === sequence) submit.disabled = false;
     }
   };
   window.addEventListener("message", event => {
-    if (!dialog.open || directoryApps.has(selectedApp) || event.source !== frame.contentWindow || event.origin !== central?.origin) return;
+    if (!dialog.open || usesDirectory(selectedApp) || event.source !== frame.contentWindow || event.origin !== central?.origin) return;
     const value = event.data;
     if (value?.type !== "ceoclubhub:profile" || value.app !== selectedApp || !uuid.test(value.subject || "")) return;
     if (typeof value.name !== "string" || !applications[selectedApp]?.roles.includes(value.role)) return;
     onSelected(selectedApp,{subject:value.subject, name:value.name.slice(0,120), role:value.role, units:fixedUnits[selectedApp]});
     dialog.close();
   });
-  return {dialog,available:id=>directoryApps.has(id)||Boolean(central?.ready&&central.origin),open(id,initialUnit) {
+  return {dialog,available:id=>usesDirectory(id)||Boolean(!directoryApps.has(id)&&central?.ready&&central.origin),open(id,initialUnit,initialName) {
     selectedApp = id;
-    const isDirectory = directoryApps.has(id);
+    const isDirectory = usesDirectory(id);
     title.textContent = "Perfil · " + applications[id].name;
     frame.hidden = isDirectory;
     form.hidden = !isDirectory;
     clearResults();
     if (isDirectory) {
-      search.value = "";
-      units.value = /sorocaba$/i.test(initialUnit || "") ? "sorocaba" : "salto";
+      search.value = (initialName || "").trim().slice(0,80);
+      const allowedUnits = fixedUnits[id] ? ["mentoria"] : ["salto","sorocaba"];
+      units.replaceChildren(...allowedUnits.map(unit => option(commonUnits[unit],unit)));
+      const current = (initialUnit || "").replace(/^casal-odonto-/,"");
+      units.value = allowedUnits.includes(current) ? current : allowedUnits[0];
     } else {
       const query = new URLSearchParams({action:"launch",app:"central",view:"gerenciar-acessos",sistema:id==="central"?"cc-one":"mentoria",unidade:"mentoria"});
       frame.src = "/api/hub?" + query;
@@ -179,16 +193,22 @@ export async function showAccess(parent, params, central) {
   const [enabledField,enabled] = check("Conta habilitada",true);
   const grants = element("div");
   const rows = new Map();
+  let directories = {};
+  const usesDirectory = id => directories[id] ?? directoryApps.has(id);
   const picker = makePicker((app,value) => {
     const row = rows.get(app);
     if (!row) return;
-    row.subject.value = value.subject;
-    row.picked.textContent = value.name;
+    Object.assign(row.selection,{subject:value.subject,name:value.name,role:value.role,units:[...new Set(value.units)]});
+    row.searchFailed = false;
     if (applications[app].roles.includes(value.role)) row.role.value = value.role;
-    row.units.value = [...new Set(value.units)].join(", ");
+    row.units.value = row.selection.units.join(", ");
     row.syncChecks();
     row.update();
-  },central);
+  },app => {
+    const row = rows.get(app);
+    row.searchFailed = true;
+    row.update();
+  },central,usesDirectory);
   parent.append(picker.dialog);
   const grantHeading = element("div");
   grantHeading.append(element("h2","","Aplicativos e unidades"),element("p","hint","Você pode criar a conta agora e vincular os aplicativos depois."));
@@ -202,7 +222,7 @@ export async function showAccess(parent, params, central) {
     details.append(modeField);
     const role = select("role",[["","Selecione"],...app.roles.map(id=>[id,roleNames[id] || id.charAt(0).toUpperCase()+id.slice(1)])]);
     role.required = true;
-    const subject = input("subject",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID do perfil"});
+    const selection = {subject:"", name:"", role:"", units:[]};
     const units = input("units",{required:true,maxLength:1500,placeholder:"Unidades separadas por vírgula"});
     const defaultUnits = fixedUnits[id];
     const unitChecks = new Map();
@@ -233,16 +253,18 @@ export async function showAccess(parent, params, central) {
     const picked = element("p","hint");
     const grantFields = element("div","fields");
     grantFields.append(label("Perfil de acesso",role),label("Unidades liberadas",units));
-    const manual = document.createElement("details");
-    manual.append(element("summary","","Identificador no sistema de origem"),label("ID do perfil",subject));
-    subject.addEventListener("invalid",() => {manual.open = true;});
     const existingFields = element("div","grant-details");
-    if (picker.available(id)) {
-      const pick = button("Selecionar perfil no sistema");
-      pick.onclick = () => picker.open(id,splitUnits(units.value)[0]);
-      existingFields.append(pick,picked);
-    } else manual.open = true;
-    existingFields.append(manual);
+    const pick = button("Selecionar perfil pelo nome");
+    const later = button("Vincular este aplicativo depois");
+    const guidance = element("p","hint");
+    guidance.setAttribute("aria-live","polite");
+    pick.onclick = () => picker.open(id,splitUnits(units.value)[0],selection.name || displayName.value);
+    later.onclick = () => {
+      toggle.checked = false;
+      update();
+      toggle.focus();
+    };
+    existingFields.append(picked,pick,guidance,later);
     const extraFields = element("div","fields");
     const area = select("area",[["","Selecione"],["collections","Cobranças"],["invoices","Notas fiscais"],["reminders","Lembretes"]]);
     const tenant = input("tenantId",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID da clínica no STERYA"});
@@ -261,7 +283,24 @@ export async function showAccess(parent, params, central) {
       details.querySelectorAll("input,select,button").forEach(control => {control.disabled = !linked;});
       mode.disabled = !linked || Boolean(mode.dataset.saved);
       existingFields.hidden = isNew;
-      existingFields.querySelectorAll("input,button").forEach(control => {control.disabled = !linked || isNew;});
+      const configured = picker.available(id) && directories[id] !== false;
+      const failed = rows.get(id)?.searchFailed;
+      const savedIdentity = Boolean(mode.dataset.saved && selection.subject);
+      pick.hidden = !configured || savedIdentity;
+      pick.disabled = !linked || isNew || pick.hidden;
+      picked.textContent = selection.name ? "Perfil selecionado · " + selection.name : selection.subject ? "Perfil já vinculado a esta conta." : "";
+      picked.hidden = !picked.textContent;
+      guidance.textContent = !configured || failed
+        ? "Busca por nome indisponível para este aplicativo. " + (selection.subject ? "O vínculo atual está preservado." : "Você pode vincular esse aplicativo depois. Use “Novo perfil neste aplicativo” somente para quem ainda não tem cadastro.")
+        : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Busque a pessoa pelo nome e confira as unidades antes de vincular.";
+      guidance.hidden = !guidance.textContent;
+      later.hidden = Boolean(selection.subject) || (configured && !failed);
+      later.disabled = !linked || isNew || later.hidden;
+      const showScope = isNew || Boolean(selection.subject);
+      grantFields.hidden = unitOptions.hidden = !showScope;
+      const lockScope = !linked || !showScope || (!isNew && Boolean(selection.name));
+      role.disabled = units.disabled = lockScope;
+      unitChecks.forEach(box => {box.disabled = lockScope;});
       for (const opt of role.options) {
         opt.disabled = isNew && ((id === "central" && opt.value !== "" && opt.value !== "requester") || (id === "mentoria" && opt.value === "suporte"));
       }
@@ -276,11 +315,19 @@ export async function showAccess(parent, params, central) {
       extraFields.hidden = !showArea && !showTenant;
       validateUnits();
     };
-    mode.onchange = role.onchange = toggle.onchange = update;
+    mode.onchange = () => {
+      if (mode.value === "existing" && selection.name) {
+        role.value = selection.role;
+        units.value = selection.units.join(", ");
+        syncChecks();
+      }
+      update();
+    };
+    role.onchange = toggle.onchange = update;
     update();
     wrapper.append(toggleLabel,details);
     grants.append(wrapper);
-    rows.set(id,{wrapper,toggle,update,subject,role,units,picked,manual,syncChecks,mode,area,tenant,lab});
+    rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,mode,area,tenant,lab,searchFailed:false});
   }
   const applySectors = () => {
     additional.hidden = !sector.value;
@@ -349,18 +396,18 @@ export async function showAccess(parent, params, central) {
       row.area.value = grant?.provision?.area || "";
       row.tenant.value = grant?.provision?.tenantId || "";
       row.lab.value = grant?.provision?.laboratoryId || "";
-      row.subject.value = grant?.subject || "";
+      Object.assign(row.selection,{subject:grant?.subject || "",name:"",role:"",units:[]});
+      row.searchFailed = false;
       row.role.value = grant?.role || "";
       row.units.value = (grant?.units || fixedUnits[id] || []).join(", ");
       row.syncChecks();
-      row.picked.textContent = "";
-      row.manual.open = !picker.available(id);
       row.update();
     }
     applySectors();
   }
   async function refresh(target) {
     const payload = await api("users");
+    directories = payload.directories || {};
     users = new Map(payload.users.map(item=>[item.username,item]));
     choose.replaceChildren(option("Criar usuário",""));
     for (const account of [...users.values()].sort((a,b)=>alphabetical(a.displayName,b.displayName)||alphabetical(a.username,b.username))) {
@@ -380,6 +427,15 @@ export async function showAccess(parent, params, central) {
   async function submit(action) {
     if (busy) return;
     const target = canonicalUsername(username.value);
+    if (action !== "issue-code") {
+      const selected = selectedSectors();
+      for (const [app,row] of rows) {
+        if (!sectorsAllow(selected,app) || !row.toggle.checked || row.mode.value !== "existing" || uuid.test(row.selection.subject)) continue;
+        notice(status,"Selecione pelo nome o perfil existente no " + applications[app].name + " ou vincule este aplicativo depois.");
+        (row.pick.hidden ? row.later : row.pick).focus();
+        return;
+      }
+    }
     if (!approvedTicket.reportValidity()) return;
     if (action !== "update-access" && !identity.checked) {
       notice(status,"Confirme a identidade da pessoa antes de emitir o código.");
@@ -408,7 +464,7 @@ export async function showAccess(parent, params, central) {
           if (!row.lab.disabled) provision.laboratoryId = row.lab.value.trim();
           return {...grant,provision};
         }
-        return {...grant,subject:row.subject.value.trim()};
+        return {...grant,subject:row.selection.subject};
       });
       if (account) body.enabled = enabled.checked;
     }
