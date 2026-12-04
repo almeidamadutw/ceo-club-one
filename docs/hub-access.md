@@ -45,6 +45,8 @@ Chamados de uma unidade autorizam somente as atribuições daquela unidade. A qu
 
 ## Fila de chamados
 
-A prévia do Hub mostra Chamados, Aprovações e Abrir chamado na Central de Suporte. Quando a conta tem permissão para usar a fila, `POST /api/hub?action=central-ticket-entry` emite um código de entrada de uso único, válido por até 60 segundos. O navegador envia o código diretamente à Central, que valida a sessão do Hub e cria uma sessão de chamados de até 30 minutos. O suporte encaminha pedidos de acesso e a aprovadora designada registra a decisão.
+A página `/suporte/` do CEO Club Hub contém Chamados, Aprovações e Abrir chamado. `npm run build` gera os recursos da tela em `dist/assets`. O navegador usa `/api/central-support` na mesma origem do Hub para consultar chamados, registrar decisões, enviar mensagens e abrir comprovantes. A função valida a sessão do Hub e usa a credencial interna da fila para chamar a API de chamados existente. O backend revalida o papel e o escopo do chamado em cada requisição. Os atalhos de acesso e integração ficam no menu lateral do Hub.
 
-A integração precisa das funções da migração `20261204142423_hub_central_ticket_sessions.sql` e da rota nativa `/api/central-suporte/hub-session`. Quando a fila ainda está em configuração para uma conta, o Hub mostra o atalho para a Central com o login nativo.
+O formulário público usa o mesmo banco e as regras existentes de limite de envios e idempotência. Para acionar imediatamente o processador de avisos de WhatsApp após um envio público do Hub, configure `CENTRAL_SUPPORT_WHATSAPP_CRON_SECRET` no Hub com o segredo dedicado da rota de processamento. A criação do chamado registra o aviso na fila existente.
+
+Na seção **Próxima ação** do chamado, suporte pode aprovar, negar ou encaminhar um pedido recebido ou em triagem. Se o suporte encaminhar o pedido, a decisão fica com a aprovadora designada. O histórico registra a decisão e a etapa de execução continua separada.

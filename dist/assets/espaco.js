@@ -1,4 +1,4 @@
-import {accountSectors, applications, api, element, isApp, link, loginPath, notice, publicSupport, uuid} from "./hub-common.js";
+import {accountSectors, applications, api, element, isApp, link, loginPath, notice} from "./hub-common.js";
 import {showAccess} from "./hub-acessos.js";
 
 const $ = selector => document.querySelector(selector);
@@ -11,7 +11,6 @@ const appHref = id => "/espaco/?" + new URLSearchParams({app: id});
 let user = null;
 let sessionUnavailable = false;
 let grants = new Map();
-let centralTickets = false;
 
 function logo(id) {
   const img = document.createElement("img");
@@ -24,7 +23,7 @@ function logo(id) {
 }
 
 function installFramePolicy() {
-  const origins = new Set([publicSupport.origin]);
+  const origins = new Set();
   for (const grant of grants.values()) {
     if (!grant.ready || !grant.origin) continue;
     try {
@@ -76,17 +75,7 @@ function openHome() {
 function launch(id, view) {
   const query = new URLSearchParams({action:"launch", app:id});
   if (view) query.set("view", view);
-  if (id === "central") {
-    forwardFilters(query);
-    if (params.get("novo") === "1") query.set("novo","1");
-  }
   return "/api/hub?" + query;
-}
-function forwardFilters(target) {
-  for (const key of ["ticket", "sistema", "categoria", "unidade"]) {
-    const value = params.get(key);
-    if (value && (key === "ticket" ? uuid.test(value) : /^[\p{L}\p{N} ._-]{1,80}$/u.test(value))) target.set(key, value);
-  }
 }
 
 function showFrame(url, title, parent = panel) {
@@ -118,66 +107,17 @@ function openApplication() {
   showFrame(launch(appId), applications[appId].name);
 }
 
-function publicTicket() {
-  const url = new URL(publicSupport);
-  url.searchParams.set("novo","1");
-  forwardFilters(url.searchParams);
-  showFrame(url.toString(), "Abrir chamado");
-}
-
 function ticketStaff() {
   return user?.isSupport === true || grants.get("central")?.role === "approver";
 }
 
-function nativeQueue(view, title) {
-  const url = new URL("https://www.ceoclubmentoria.app.br/central-suporte");
-  if (view !== "chamados") url.searchParams.set("aba",view);
-  const tickets = params.getAll("ticket");
-  const ticket = tickets.length === 1 && tickets[0].length === 36 && uuid.test(tickets[0]) ? tickets[0] : "";
-  if (ticket) url.searchParams.set("ticket",ticket);
-  const direct = link(url.href,"Abrir " + title.toLocaleLowerCase("pt-BR") + " na Central","primary");
-  direct.target = "_top";
-  panel.append(heading(title,view === "aprovacoes" ? "Consulte os chamados que aguardam a decisão da responsável." : "Consulte os chamados e acompanhe o andamento."));
-  if (!centralTickets) return panel.append(direct);
-
-  const enter = element("button","primary",direct.textContent);
-  enter.type = "button";
-  const feedback = element("p","notice");
-  feedback.hidden = true;
-  feedback.setAttribute("role","status");
-  direct.className = "secondary";
-  direct.textContent = "Entrar pela Central";
-  direct.hidden = true;
-  enter.onclick = async () => {
-    enter.disabled = true;
-    notice(feedback,"");
-    try {
-      const {code} = await api("central-ticket-entry",{view});
-      if (typeof code !== "string" || code.length !== 43 || !/^[a-zA-Z0-9_-]+$/.test(code)) throw new Error("A Central não retornou um código de entrada válido.");
-      const form = document.createElement("form");
-      form.hidden = true;
-      form.method = "post";
-      form.target = "_top";
-      form.action = "https://www.ceoclubmentoria.app.br/api/central-suporte/hub-session";
-      const fields = {code,view};
-      if (ticket) fields.ticket = ticket;
-      for (const [name,value] of Object.entries(fields)) {
-        const field = document.createElement("input");
-        Object.assign(field,{type:"hidden",name,value});
-        form.append(field);
-      }
-      document.body.append(form);
-      window.addEventListener("pagehide",() => form.remove(),{once:true});
-      form.submit();
-      direct.hidden = false;
-    } catch (error) {
-      notice(feedback,error.message);
-      direct.hidden = false;
-    } finally {
-      enter.disabled = false;
-    }
-  };
-  panel.append(enter,feedback,direct);
+async function nativeSupport(options) {
+  const {mountCentralSupport} = await import("./central-support.js");
+  mountCentralSupport(panel, params, {
+    ...options,
+    isSignedIn: Boolean(user),
+    loginHref: loginPath(location.pathname + location.search)
+  });
 }
 
 function selectSupportNav() {
@@ -185,7 +125,8 @@ function selectSupportNav() {
   const access = tab === "acessos" || tab === "gerenciar-acessos";
   const integrations = tab === "integracoes";
   const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
-    access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" : "#menu-tickets";
+    access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" :
+    tab === "pedidos-de-acesso" && ticketStaff() ? "#menu-access-tickets" : "#menu-tickets";
   active($(current));
   return {privileged, access, integrations};
 }
@@ -200,10 +141,7 @@ function openSupport() {
   active($("#rail-support"));
   const {privileged, access, integrations} = selectSupportNav();
   const isNew = params.get("novo") === "1";
-  if (isNew) {
-    if (user && grants.get("central")?.ready) return showFrame(launch("central","chamados"),"Abrir chamado");
-    return publicTicket();
-  }
+  if (isNew) return nativeSupport({newTicket:true});
   if (!user) {
     if (!sessionUnavailable && (params.has("ticket") || tab)) return location.replace(loginPath(location.pathname + location.search));
     panel.append(heading("Central de Suporte",sessionUnavailable ? "A consulta à sua sessão está indisponível. Você ainda pode abrir um chamado." : "Entre no Hub para consultar seus chamados."),
@@ -229,26 +167,23 @@ function openSupport() {
     return;
   }
   if (access) return showAccess(panel, params, grants.get("central"));
-  const central = grants.get("central");
-  const view = integrations ? "integracoes" : tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
-  const labels = {integracoes:"Integrações", acessos:"Pedidos de acesso", aprovacoes:"Aprovações", chamados:"Chamados"};
+  if (integrations) {
+    panel.append(heading("Integrações", links.length ? "Escolha um sistema para consultar sua integração." :
+      "Nenhuma integração está disponível para a sua conta."));
+    return;
+  }
+  const view = tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
   if (view === "aprovacoes" && !ticketStaff()) {
     panel.append(heading("Aprovações","A consulta das aprovações é reservada à equipe de suporte e à responsável pelas decisões."),link("/suporte/?aba=chamados","Ir para chamados","secondary"));
     return;
   }
-  if (!central?.ready) {
-    if (view !== "integracoes" && ticketStaff()) return nativeQueue(view,labels[view]);
-    panel.append(heading("Central de Suporte", central ? "A consulta de chamados está em integração com o Hub." : "Abra um chamado para falar com a equipe."), link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "primary"));
-    return;
-  }
-  showFrame(launch("central",view),labels[view]);
+  return nativeSupport({view});
 }
 
 async function init() {
   try {
     const result = await api("session");
     user = result.user;
-    centralTickets = result.centralTickets === true || user?.centralTickets === true;
   } catch (error) {
     sessionUnavailable = error.status !== 401;
     if (!support && sessionUnavailable) {
@@ -270,6 +205,7 @@ async function init() {
     $("#avatar").textContent = (user.displayName || user.username).trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase();
     $("#menu-access").hidden = $("#menu-integrations").hidden = !user.isSupport;
     $("#menu-approvals").hidden = !ticketStaff();
+    if (support) $("#menu-access-tickets").hidden = !ticketStaff();
   } else $(".side-person").hidden = true;
   for (const id of Object.keys(applications)) {
     if (id === "central" || !grants.has(id)) continue;
@@ -280,7 +216,7 @@ async function init() {
     if (!support && id === appId) active(anchor);
     $("#rail-apps").append(anchor);
   }
-  if (support) openSupport();
+  if (support) await openSupport();
   else if (appId) openApplication();
   else openHome();
 }

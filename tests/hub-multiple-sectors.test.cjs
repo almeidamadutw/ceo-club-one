@@ -35,7 +35,8 @@ test("CRC and RH share one identity with separate approved app grants and revoca
       $$ select 'support'::text from public.support_ids where id=$1 $$;
     grant select on public.support_ids to service_role;
     create table public.suporte_tickets(id uuid primary key,sistema text,unidade text,categoria text,etapa text,
-      encaminhado_por_id uuid,encaminhado_para_id uuid,aprovador_id uuid,decidido_em timestamptz);
+      encaminhado_por_id uuid,encaminhado_para_id uuid,encaminhado_em timestamptz,aprovador_id uuid,decidido_em timestamptz);
+    create table public.central_suporte_events(ticket_id uuid,action text,actor_id uuid,from_stage text,to_stage text,created_at timestamptz);
     create function public.central_support_admin_claim(uuid,uuid,uuid,text,text,text,text) returns void
       language sql as $$ select $$;
     create function public.central_support_admin_finish(uuid,uuid,text) returns boolean language sql as $$ select true $$;
@@ -51,6 +52,7 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   await db.exec(upgrade);
   await db.exec(upgrade);
   await db.exec(migration("20261204141500_hub_short_ticket_protocol"));
+  await db.exec(migration("20261204175032_hub_direct_ticket_approval"));
 
   const rpc = async (action, input) => db.transaction(async tx => {
     await tx.exec("set local role service_role");
@@ -66,6 +68,13 @@ test("CRC and RH share one identity with separate approved app grants and revoca
       values ($1,'cc-one',$2,$3,'em_execucao',$4,$5,$5,now(),$6)`,[id,unit,category,forwarder,approver,target]);
     return id;
   };
+  const directDecision = async (eventActor = support, eventAction = "approve") => {
+    const id = await ticket("acesso", "salto");
+    await db.query(`update public.suporte_tickets set encaminhado_por_id=null,encaminhado_para_id=null,aprovador_id=$2 where id=$1`, [id,support]);
+    await db.query(`insert into public.central_suporte_events(ticket_id,action,actor_id,from_stage,to_stage,created_at)
+      select id,$2,$3,'triagem','aprovado',decidido_em from public.suporte_tickets where id=$1`, [id,eventAction,eventActor]);
+    return id;
+  };
   const apps = {avera:{app:"avera",role:"member",units:["casal-odonto-salto"],provision:{kind:"new"}},
     rh:{app:"re-human",role:"rh",units:["salto"],provision:{kind:"new"}}};
   const codeHash = hash();
@@ -79,7 +88,16 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   await db.query("update public.suporte_tickets set etapa='novo' where id=$1",[pending]);
   await assert.rejects(rpc("create",{...createData,ticketId:"CC-"+pending.slice(0,8)}), {code:"PT403",message:/aprovado/});
   await assert.rejects(rpc("create",{...createData,ticketId:await ticket("acesso","sorocaba")}), {code:"PT403"});
-  const validTicket = await ticket("acesso","salto");
+  const wrongActor = await directDecision(approver);
+  const denied = await directDecision(support,"deny");
+  const beforeExecution = await directDecision();
+  const staleEvent = await directDecision();
+  await db.query("update public.suporte_tickets set etapa='aprovado' where id=$1", [beforeExecution]);
+  await db.query("update public.central_suporte_events set created_at=created_at-interval '1 second' where ticket_id=$1", [staleEvent]);
+  for (const ticketId of [wrongActor,denied,beforeExecution,staleEvent]) {
+    await assert.rejects(rpc("create",{...createData,ticketId}), {code:"PT403",message:/aprovado/});
+  }
+  const validTicket = await directDecision();
   await assert.rejects(rpc("create",{...createData,ticketId:validTicket,
     grants:[...createData.grants,{app:"lyvra",role:"membro",units:["salto"],provision:{kind:"new",area:"invoices"}}]}), {code:"PT400"});
   const {user} = await rpc("create",{...createData,ticketId:" cc-"+validTicket.slice(0,8)+" "});

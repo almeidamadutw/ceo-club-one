@@ -162,21 +162,34 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
 export async function showAccess(parent, params, central) {
   const layout = element("section","admin-layout");
   const title = element("div","heading");
-  title.append(element("h1","","Acessos do Hub"),element("p","","Crie usuários, libere aplicativos por setor e emita códigos de uso único."));
+  title.append(element("h1","","Acessos do Hub"));
   const status = element("p","notice");
   status.setAttribute("role","status");
   status.hidden = true;
-  parent.append(title,layout,status);
+  parent.append(title,status,layout);
 
   const form = element("form","admin-box");
-  const choose = select("conta",[["","Criar usuário"]]);
-  form.append(label("Conta do Hub",choose));
-  const username = input("username",{required:true,placeholder:"seunome@ceoclubhub",maxLength:64,autocapitalize:"none",spellcheck:false});
-  const displayName = input("displayName",{required:true,maxLength:120});
+  const formTitle = element("h2","","Cadastrar integrante");
+  formTitle.tabIndex = -1;
+  const formIntro = element("p","hint","");
+  const newAccount = button("Novo acesso","text-btn");
+  newAccount.hidden = true;
+  const formHeader = element("div","access-card-header");
+  formHeader.append(formTitle,formIntro,newAccount);
+  const username = input("username",{required:true,placeholder:"nome.sobrenome",maxLength:64,autocapitalize:"none",spellcheck:false});
+  const usernameControl = element("span","hub-username");
+  const usernameSuffix = element("span","","@ceoclubhub");
+  usernameSuffix.setAttribute("aria-hidden","true");
+  usernameControl.append(username,usernameSuffix);
+  username.setAttribute("aria-describedby","hub-username-hint");
+  username.onblur = () => {username.value = username.value.trim().replace(/@ceoclubhub$/i,"");};
+  const usernameHint = element("p","hint","O usuário de entrada termina em @ceoclubhub.");
+  usernameHint.id = "hub-username-hint";
+  const displayName = input("displayName",{required:true,maxLength:120,placeholder:"Nome da pessoa"});
   const sector = select("sector",[["","Escolha o setor"],...sectorsInOrder.map(s=>[s,s])]);
   sector.required = true;
-  const fields = element("div","fields");
-  fields.append(label("Usuário",username),label("Nome",displayName),label("Setor principal",sector));
+  const fields = element("div","access-account-fields");
+  fields.append(label("Nome completo",displayName),label("Usuário de entrada",usernameControl),usernameHint,label("Setor principal",sector));
   const additional = element("fieldset","additional-sectors");
   additional.append(element("legend","","Setores adicionais"));
   const choices = element("div","unit-options");
@@ -385,24 +398,97 @@ export async function showAccess(parent, params, central) {
   approvedTicket.setAttribute("aria-describedby",ticketHelp.id);
   ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. Pode ser CC-A1B2C3D4, CCA1B2C3D4 ou o UUID completo. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"),document.createTextNode(" · "),link("/suporte/?novo=1&sistema=cc-one&categoria=acesso","Abrir chamado de acesso"));
   const [identityLabel,identity] = check("Confirmei a identidade da pessoa titular da conta.");
-  const save = button("Criar usuário e emitir código","primary");
+  const save = button("Criar acesso e gerar código","primary");
   save.type = "submit";
-  const issue = button("Emitir código");
-  const actions = element("div","actions");
-  actions.append(save,issue);
   const result = element("div","code-box");
   result.hidden = true;
   result.setAttribute("role","status");
-  form.append(fields,additional,enabledField,grantHeading,grants,centralOptions,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,actions,result);
-  layout.append(form);
+  const settings = element("fieldset","access-account-fields access-settings");
+  settings.append(fields,additional,enabledField,grantHeading,grants,centralOptions);
+  form.append(formHeader,settings,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,save,result);
+  const roster = element("section","access-roster");
+  const rosterTitle = element("h2","","Acessos cadastrados");
+  rosterTitle.id = "access-roster-title";
+  roster.setAttribute("aria-labelledby",rosterTitle.id);
+  const rosterHeader = element("div","access-card-header");
+  rosterHeader.append(rosterTitle,element("p","hint","Gerencie os acessos e emita códigos de recuperação. As senhas ficam ocultas."));
+  const columns = element("div","access-roster-columns");
+  columns.setAttribute("aria-hidden","true");
+  columns.append(element("span","","Pessoa"),element("span","","Função e permissões"),element("span","","Conta"));
+  const accountList = element("ul","access-account-list");
+  const emptyList = element("p","empty access-empty","Carregando contas…");
+  roster.append(rosterHeader,columns,accountList,emptyList);
+  layout.append(form,roster);
   let users = new Map();
+  let activeUsername = "";
+  let formMode = "create";
   let busy = false;
+
+  function openForm(target, mode) {
+    if (busy) return;
+    activeUsername = target;
+    formMode = mode;
+    loadAccount();
+    formTitle.focus();
+  }
+  newAccount.onclick = () => openForm("","create");
+
+  function renderRoster() {
+    const ordered = [...users.values()].sort((a,b)=>alphabetical(a.displayName,b.displayName)||alphabetical(a.username,b.username));
+    emptyList.hidden = ordered.length > 0;
+    emptyList.textContent = "Nenhum acesso cadastrado.";
+    columns.hidden = ordered.length === 0;
+    accountList.replaceChildren();
+    for (const account of ordered) {
+      const row = element("li","access-account-row");
+      const selected = account.username === activeUsername;
+      row.classList.toggle("selected",selected);
+      const person = element("div","access-person");
+      person.append(element("strong","",account.displayName),element("small","hint",account.username));
+
+      const permissions = element("div","access-permissions");
+      for (const name of accountSectors(account)) permissions.append(element("span","access-chip",name));
+      for (const grant of account.grants || []) {
+        const app = applications[grant.app]?.name;
+        if (!app) continue;
+        const role = roleNames[grant.role] || grant.role;
+        const scope = (grant.units || []).map(unitLabel).join(", ");
+        permissions.append(element("p","access-grant",app + " · " + role + (scope ? " · " + scope : "")));
+      }
+      if (!permissions.children.length) permissions.append(element("small","hint","Sem aplicativos liberados."));
+
+      const controls = element("div","access-row-controls");
+      const state = account.enabled ? account.activated ? "Ativa" : "Aguardando ativação" : "Desabilitada";
+      controls.append(element("span","access-chip access-account-state",state));
+      const manage = button("Gerenciar","text-btn");
+      manage.setAttribute("aria-label","Gerenciar acesso de " + account.displayName);
+      manage.onclick = () => openForm(account.username,"edit");
+      const recover = button(account.activated ? "Redefinir senha" : "Gerar código de ativação");
+      recover.setAttribute("aria-label",recover.textContent + " de " + account.displayName);
+      recover.disabled = !account.enabled;
+      recover.onclick = () => openForm(account.username,"code");
+      const rowActions = element("div","access-row-actions");
+      rowActions.append(manage,recover);
+      controls.append(rowActions);
+      row.append(person,permissions,controls);
+      accountList.append(row);
+    }
+  }
+
   function loadAccount() {
     result.hidden = true;
     result.replaceChildren();
     notice(status,"");
-    const account = users.get(choose.value);
-    username.value = account?.username || "";
+    const account = users.get(activeUsername);
+    const issuing = formMode === "code";
+    formTitle.textContent = issuing ? account?.activated ? "Redefinir senha" : "Ativar acesso" : account ? "Gerenciar conta" : "Cadastrar integrante";
+    formIntro.textContent = issuing
+      ? "Gere um código de uso único para " + account.displayName + " (" + account.username + ")."
+      : account ? account.username : "";
+    formIntro.hidden = !formIntro.textContent;
+    newAccount.hidden = !account;
+    settings.hidden = settings.disabled = issuing;
+    username.value = (account?.username || "").replace(/@ceoclubhub$/i,"");
     username.readOnly = Boolean(account);
     displayName.value = account?.displayName || "";
     const savedSectors = accountSectors(account);
@@ -412,11 +498,10 @@ export async function showAccess(parent, params, central) {
     enabledField.hidden = !account;
     enabled.checked = account?.enabled ?? true;
     identity.checked = false;
-    identity.required = !account;
-    save.textContent = account ? "Salvar acessos" : "Criar usuário e emitir código";
-    issue.hidden = !account;
-    issue.disabled = !account?.enabled;
-    issue.textContent = account?.activated ? "Emitir código de recuperação" : "Emitir código de ativação";
+    identityLabel.hidden = Boolean(account) && !issuing;
+    identity.required = !identityLabel.hidden;
+    save.textContent = issuing ? "Gerar código de " + (account.activated ? "recuperação" : "ativação")
+      : account ? "Salvar acessos" : "Criar acesso e gerar código";
     const existing = new Map((account?.grants || []).map(grant => [grant.app,grant]));
     centralOptions.open = false;
     for (const [id,row] of rows) {
@@ -435,20 +520,17 @@ export async function showAccess(parent, params, central) {
       row.update();
     }
     applySectors();
+    renderRoster();
   }
-  async function refresh(target) {
+  async function refresh(target, mode = "edit") {
     const payload = await api("users");
     directories = payload.directories || {};
     users = new Map(payload.users.map(item=>[item.username,item]));
-    choose.replaceChildren(option("Criar usuário",""));
-    for (const account of [...users.values()].sort((a,b)=>alphabetical(a.displayName,b.displayName)||alphabetical(a.username,b.username))) {
-      choose.add(option(account.displayName + " · " + account.username,account.username));
-    }
-    choose.value = users.has(target) ? target : "";
+    activeUsername = users.has(target) ? target : "";
+    formMode = activeUsername ? mode : "create";
     loadAccount();
-    if (target && !choose.value) username.value = target;
+    if (target && !activeUsername) username.value = target.replace(/@ceoclubhub$/i,"");
   }
-  choose.addEventListener("change",loadAccount);
   function showCode(response) {
     result.replaceChildren(element("strong","","Código de uso único"),element("output","",response.code));
     const expiry = new Date(response.expiresAt);
@@ -476,11 +558,11 @@ export async function showAccess(parent, params, central) {
     }
     if (action !== "issue-code" && !form.reportValidity()) return;
     busy = true;
-    form.inert = true;
+    form.inert = roster.inert = true;
     result.hidden = true;
     result.replaceChildren();
     notice(status,"");
-    const account = users.get(choose.value);
+    const account = users.get(activeUsername);
     const body = {username:target,ticketId:normalizeTicket(approvedTicket.value)};
     if (action !== "update-access") body.identityConfirmed = true;
     if (action === "issue-code") body.purpose = account.activated ? "reset" : "activate";
@@ -504,17 +586,19 @@ export async function showAccess(parent, params, central) {
     try {
       const response = await api(action,body);
       // Keep a returned code visible even if the independent list refresh fails.
-      try { await refresh(target); }
+      try { await refresh(target,action === "issue-code" ? "code" : "edit"); }
       catch { notice(status,"Operação concluída. Atualize a página para recarregar a lista.",true); }
       if (response.code) showCode(response);
       else notice(status,"Acessos atualizados.",true);
       approvedTicket.value = "";
       identity.checked = false;
     } catch (error) { notice(status,error.message); }
-    finally { form.inert = false; busy = false; }
+    finally { form.inert = roster.inert = false; busy = false; }
   }
-  form.onsubmit = event => {event.preventDefault(); submit(choose.value ? "update-access" : "create");};
-  issue.onclick = () => submit("issue-code");
+  form.onsubmit = event => {
+    event.preventDefault();
+    submit(formMode === "code" ? "issue-code" : activeUsername ? "update-access" : "create");
+  };
   form.inert = true;
   try {
     const requested = params.get("usuario");

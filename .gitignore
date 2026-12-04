@@ -4,3 +4,5 @@ supabase/.temp/
 .env.*
 !.env.example
 .vercel/
+dist/assets/central-support.js
+dist/assets/central-support.css

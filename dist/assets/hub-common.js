@@ -20,7 +20,6 @@ export function normalizeTicket(value) {
   const code = /^CC-?([0-9A-F]{8})$/i.exec(text);
   return code ? "CC-" + code[1].toUpperCase() : "";
 }
-export const publicSupport = new URL("https://www.ceoclubmentoria.app.br/central-suporte?formulario=publico");
 
 export async function api(action, data) {
   const options = {method: data === undefined ? "GET" : "POST", credentials: "same-origin", cache: "no-store", redirect: "error"};
