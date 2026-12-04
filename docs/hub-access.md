@@ -1,6 +1,6 @@
 # Acesso central do CEO Club Hub
 
-O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda login, setor e os vínculos aprovados com cada aplicativo. Cada vínculo identifica o perfil local por UUID, o papel e as unidades permitidas. As unidades devem usar o identificador estável que o aplicativo valida. Um array vazio não concede acesso a dados de unidades. A autorização operacional continua sendo verificada no sistema que atende a requisição.
+O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda o login, o setor principal, os setores adicionais e os vínculos aprovados com cada aplicativo. O conjunto de setores determina quais aplicativos podem ser vinculados. Cada vínculo identifica o perfil local por UUID, o papel e as unidades permitidas. As unidades devem usar o identificador estável que o aplicativo valida. Um array vazio não concede acesso a dados de unidades. A autorização operacional continua sendo verificada no sistema que atende a requisição.
 
 ## Instalação no projeto da Central
 
@@ -13,6 +13,8 @@ O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda login, se
 O suporte provisiona a conta e emite códigos de ativação e recuperação na Central, por chamado aprovado que identifique o usuário. Os códigos são de uso único, vencem em 15 minutos e são devolvidos uma única vez para entrega privada. A senha é definida pelo próprio usuário. Após uma recuperação, todas as sessões anteriores expiram, incluindo as dos aplicativos ligados ao Hub. A alteração de setor, unidade ou vínculo também encerra as sessões do usuário. O cadastro no setor Suporte não concede administração de acessos. Essa permissão depende da autorização interna de suporte e do perfil ativo vinculado à Central.
 
 ## Primeiro acesso e perfis existentes
+
+Em **Central de Suporte → Acessos**, escolha o setor principal e marque os setores adicionais da pessoa. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Aplicativos e unidades**, marque o AVERA e o RE-HUMAN e configure separadamente o perfil e as unidades de cada um. Salve com o chamado aprovado para o login. Use o escopo **Hub · todas as unidades** quando a configuração incluir Salto e Sorocaba.
 
 Em um chamado aprovado para a criação ou edição da conta, o suporte pode selecionar o cadastro de um novo perfil no aplicativo. O Hub reserva o UUID desse usuário na mesma transação do vínculo. AVERA e NEZVA compartilham o mesmo UUID. Mentoria e Central também compartilham um UUID. Remover e restabelecer uma permissão conserva essa identidade.
 
