@@ -102,7 +102,7 @@ module.exports = async function hub(req, res) {
         res.setHeader("Set-Cookie", cookie(value, 8 * 3600));
         return res.json({ user: withAvailability(user, configs) });
       }
-      if (password.length < 12) reject(400, "Use uma senha com pelo menos 12 caracteres.");
+      if (password.length < 6) reject(400, "Use uma senha com pelo menos 6 caracteres.");
       await rpc("set-password", { username: account, purpose: action, codeHash: codeHash(body.code), passwordHash: await encodePassword(password) });
       res.setHeader("Set-Cookie", cookie("", 0));
       return res.json({ ok: true });
