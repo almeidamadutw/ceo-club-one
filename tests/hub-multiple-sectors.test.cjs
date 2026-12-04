@@ -86,7 +86,7 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   assert.deepEqual(user.sectors,[crc,"RH"]);
   assert.equal(user.sector,crc);
   assert.equal(user.isSupport,false);
-  assert.equal(user.grants.length,2);
+  assert.deepEqual(user.grants.map(grant => grant.app),["avera","re-human"]);
   assert.notEqual(user.grants[0].subject,user.grants[1].subject);
   await rpc("set-password",{username,purpose:"activate",codeHash,passwordHash:"fixture"});
   const login = async () => {
@@ -109,6 +109,7 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   assert.equal(crm.identity.user.id,rh.identity.user.id);
   assert.equal(rh.identity.user.sector,crc);
   assert.equal(rh.identity.user.sectors,undefined);
+  await assert.rejects(enter("central",userSession),{code:"PT403"});
   await assert.rejects(enter("lyvra",userSession),{code:"PT403"});
   await assert.rejects(rpc("users",{sessionHash:userSession}),{code:"PT403"});
 
