@@ -146,3 +146,6 @@ dialog iframe { width:100%; height:60vh; border:1px solid var(--line); }
 .profile-results { display:grid; gap:.5rem; }
 .profile-choice { display:grid; gap:.2rem; padding:.8rem 1rem; text-align:left; background:white; color:var(--ink); border:1px solid var(--line); border-radius:.45rem; }
 .profile-choice:hover { background:#edf2f9; }
+
+.additional-sectors { margin:0; padding:.8rem 1rem 1rem; min-width:0; border:1px solid var(--line); border-radius:.5rem; }
+.additional-sectors legend { padding:0 .35rem; font-size:.93rem; font-weight:610; }
