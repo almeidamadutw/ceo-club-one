@@ -1,17 +1,16 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
-const { directoryAvailability, findProfiles } = require("../lib/hub-directory");
+const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
 } = require("../lib/hub-auth");
 
-const reads = new Set(["session", "users", "launch", "authorize"]);
+const reads = new Set(["session", "users", "launch", "authorize", "sterya-access-options"]);
 const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "exchange", "introspect"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
-const appViews = { avera: ["integracoes"], nezva: ["acessos"], lyvra: ["integracoes"] };
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
 const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos", "aprovacoes"];
 function withAvailability(account, configs) {
@@ -46,8 +45,7 @@ function launchTarget(config, app, url, user) {
   const target = new URL(config.start);
   const view = url.searchParams.get("view");
   if (app !== "central") {
-    if (view && (!appViews[app]?.includes(view) || !user.isSupport)) reject(403, "Sem permissão para esta área.");
-    if (view) target.searchParams.set("view", view);
+    if (view) reject(403, "Sem permissão para esta área.");
     return target;
   }
   if (view && !centralViews.includes(view)) reject(400, "Aba da Central inválida.");
@@ -121,7 +119,6 @@ module.exports = async function hub(req, res) {
       const challenge = url.searchParams.get("challenge");
       const state = url.searchParams.get("state");
       if (action === "authorize" && (!opaquePattern.test(challenge || "") || !/^[\w-]{32,128}$/.test(state || ""))) reject(400, "Pedido de entrada inválido.");
-      const config = destination(app, configs);
       let session;
       let user;
       try {
@@ -133,7 +130,19 @@ module.exports = async function hub(req, res) {
         login.searchParams.set("next", url.pathname + url.search);
         return safeRedirect(res, login);
       }
+      if (action === "launch") {
+        const view = url.searchParams.get("view");
+        if (view === "integracoes" && ["avera", "nezva", "lyvra"].includes(app)) {
+          if (!user.isSupport) reject(403, "Sem permissão para esta área.");
+          return safeRedirect(res, new URL("/suporte/?aba=integracoes&sistema=" + app, origin));
+        }
+        if (view === "acessos" && app === "nezva") {
+          if (!user.isSupport) reject(403, "Sem permissão para esta área.");
+          return safeRedirect(res, new URL("/suporte/?aba=gerenciar-acessos", origin));
+        }
+      }
       if (!user.grants.some(grant => grant.app === app)) reject(403, "Seu setor não tem acesso a este aplicativo.");
+      const config = destination(app, configs);
       if (action === "launch") return safeRedirect(res, launchTarget(config, app, url, user));
       const code = opaque();
       await rpc("authorize", { sessionHash: session, app, challenge, codeHash: digest(code) });
@@ -162,6 +171,9 @@ module.exports = async function hub(req, res) {
     if (action === "users") {
       const users = await rpc("users", { sessionHash: session });
       return res.json({ users, directories: await directoryAvailability(configs, session) });
+    }
+    if (action === "sterya-access-options") {
+      return res.json({ clinics: await steryaAccessCatalog(session) });
     }
     if (action === "profiles") {
       const actor = await rpc("session", { tokenHash: session });

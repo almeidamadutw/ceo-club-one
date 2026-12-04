@@ -1,0 +1,41 @@
+.avera-support-toolbar,
+.avera-support-search,
+.avera-support-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .65rem;
+}
+
+.avera-support-toolbar > label,
+.avera-support-search > label,
+.avera-support-review > label {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.avera-support-list {
+  display: grid;
+  gap: .65rem;
+  margin: 1rem 0;
+}
+
+.avera-support-record {
+  padding: .85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+
+.avera-support-record h3 {
+  margin: 0 0 .3rem;
+}
+
+.avera-support-record p {
+  margin: .35rem 0;
+  overflow-wrap: anywhere;
+}
+
+.avera-support-review {
+  margin-top: .65rem;
+}

@@ -25,6 +25,10 @@ function logo(id) {
 
 function installFramePolicy() {
   const origins = new Set();
+  if (support && tab === "integracoes" && (params.get("sistema") ?? params.get("ferramenta")) === "lyvra" && user?.isSupport) {
+    origins.add("https://www.facebook.com");
+    origins.add("https://web.facebook.com");
+  }
   for (const grant of grants.values()) {
     if (!grant.ready || !grant.origin) continue;
     try {
@@ -125,22 +129,18 @@ function selectSupportNav() {
   const privileged = user?.isSupport;
   const access = tab === "acessos" || tab === "gerenciar-acessos";
   const integrations = tab === "integracoes";
+  const operations = tab === "operacoes" || tab === "operacao-avera";
   const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
     access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" :
+    operations && privileged ? "#menu-operations" :
     tab === "pedidos-de-acesso" && ticketStaff() ? "#menu-access-tickets" : "#menu-tickets";
   active($(current));
-  return {privileged, access, integrations};
-}
-function toolLinks(links) {
-  const holder = element("nav","tool-links");
-  holder.setAttribute("aria-label","Ferramentas da Central");
-  for (const [label,url] of links) holder.append(link(url,label,"secondary"));
-  return holder;
+  return {privileged, access, integrations, operations};
 }
 function openSupport() {
   setTitle("Central de Suporte");
   active($("#rail-support"));
-  const {privileged, access, integrations} = selectSupportNav();
+  const {privileged, access, integrations, operations} = selectSupportNav();
   const isNew = params.get("novo") === "1";
   if (isNew) return nativeSupport({newTicket:true});
   if (!user) {
@@ -149,22 +149,19 @@ function openSupport() {
       link(loginPath(location.pathname + location.search),"Entrar para consultar chamados","primary"),link("/suporte/?novo=1","Abrir chamado","secondary"));
     return;
   }
-  if ((access || integrations) && !privileged) {
+  if ((access || integrations || operations) && !privileged) {
     panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."), link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
     return;
   }
   if (integrations) {
-    return showIntegrations(panel, params, grants, (app, title) => showFrame(launch(app,"integracoes"), title));
+    setTitle("Integrações");
+    return showIntegrations(panel, params);
+  }
+  if (operations) {
+    setTitle("Operações de suporte");
+    return showIntegrations(panel, params, true);
   }
   if (access) {
-    if (grants.get("nezva")?.ready) {
-      const base = "/suporte/?aba=gerenciar-acessos";
-      if (params.get("ferramenta") === "nezva") {
-        panel.append(toolLinks([["Contas do Hub", base]]));
-        return showFrame(launch("nezva","acessos"),"Unidades do NEZVA");
-      }
-      panel.append(toolLinks([["Unidades do NEZVA", base + "&ferramenta=nezva"]]));
-    }
     return showAccess(panel, params, grants.get("central"));
   }
   const view = tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
@@ -200,7 +197,10 @@ async function init() {
     $("#avatar").textContent = (user.displayName || user.username).trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase();
     $("#menu-access").hidden = $("#menu-integrations").hidden = !user.isSupport;
     $("#menu-approvals").hidden = !ticketStaff();
-    if (support) $("#menu-access-tickets").hidden = !ticketStaff();
+    if (support) {
+      $("#menu-access-tickets").hidden = !ticketStaff();
+      $("#menu-operations").hidden = !user.isSupport;
+    }
   } else $(".side-person").hidden = true;
   for (const id of Object.keys(applications)) {
     if (id === "central" || !grants.has(id)) continue;

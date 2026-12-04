@@ -46,6 +46,55 @@ function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
 
+function steryaCatalog(tenant, lab, units, render) {
+  const makeChoices = (placeholder, options = []) =>
+    [option(placeholder, ""), ...options.map(({name, id}) => option(name, id))];
+  const clinic = select("clinica-cpe", [["", "Selecione"]]);
+  const laboratory = select("laboratorio-cpe", [["", "Selecione"]]);
+  const clinicField = label("Clínica no STERYA", clinic);
+  const labField = label("Laboratório vinculado", laboratory);
+  const unitNames = element("p", "hint");
+  clinic.required = laboratory.required = true;
+
+  let clinics;
+  let loading = false;
+  clinic.onchange = () => {
+    const selected = clinics.find(item => item.id === clinic.value);
+    tenant.value = selected?.id || "";
+    units.value = (selected?.units || []).map(unit => unit.id).join(", ");
+    lab.value = "";
+    render();
+  };
+  laboratory.onchange = () => { lab.value = laboratory.value; };
+
+  function update(active, needsLab) {
+    if (active && clinics === undefined && !loading) {
+      loading = true;
+      api("sterya-access-options").then(result => {
+        clinics = result.clinics || [];
+      }).catch(() => { clinics = []; }).finally(render);
+    }
+    const selected = clinics?.find(item => item.id === tenant.value);
+    const guided = active && Boolean(clinics?.length) && (!tenant.value || Boolean(selected)) &&
+      (!needsLab || !lab.value || selected?.labs.some(item => item.id === lab.value));
+    const displayLab = guided && needsLab;
+    clinicField.hidden = clinic.disabled = !guided;
+    labField.hidden = laboratory.disabled = !displayLab;
+    unitNames.hidden = !(guided && selected);
+    if (guided) {
+      clinic.replaceChildren(...makeChoices("Selecione", clinics));
+      clinic.value = tenant.value;
+      laboratory.replaceChildren(...makeChoices("Selecione", selected?.labs));
+      laboratory.value = lab.value;
+      laboratory.setCustomValidity(displayLab && selected && !selected.labs.length ? "A clínica ainda não tem laboratórios ativos." : "");
+      unitNames.textContent = selected ? "Unidades da clínica: " + selected.units.map(unit => unit.name).join(", ") : "";
+      if (selected && !units.value) units.value = selected.units.map(unit => unit.id).join(", ");
+    }
+    return guided;
+  }
+  return {fields: [clinicField, labField, unitNames], update};
+}
+
 function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentral) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label","Selecionar perfil do sistema");
@@ -301,7 +350,8 @@ export async function showAccess(parent, params, central) {
     const labField = label("Laboratório vinculado",lab);
     area.required = true;
     if (id === "lyvra") extraFields.append(areaField);
-    if (id === "sterya") extraFields.append(tenantField,labField);
+    const cpe = id === "sterya" ? steryaCatalog(tenant, lab, units, () => update()) : null;
+    if (cpe) extraFields.append(...cpe.fields,tenantField,labField);
     details.append(existingFields,grantFields,unitOptions,extraFields);
     const update = () => {
       const linked = toggle.checked && !wrapper.hidden;
@@ -340,9 +390,14 @@ export async function showAccess(parent, params, central) {
       const showArea = linked && isNew && id === "lyvra" && role.value === "membro";
       const showTenant = linked && isNew && id === "sterya";
       const showLab = showTenant && role.value === "laboratorio";
+      const guided = cpe?.update(showTenant, showLab);
       areaField.hidden = area.disabled = !showArea;
-      tenantField.hidden = tenant.disabled = !showTenant;
-      labField.hidden = lab.disabled = !showLab;
+      tenantField.hidden = tenant.disabled = !showTenant || guided;
+      labField.hidden = lab.disabled = !showLab || guided;
+      if (cpe) {
+        units.parentElement.hidden = Boolean(guided);
+        units.disabled = units.disabled || guided;
+      }
       extraFields.hidden = !showArea && !showTenant;
       validateUnits();
     };
@@ -575,8 +630,10 @@ export async function showAccess(parent, params, central) {
         if (row.mode.value === "new") {
           const provision = {kind:"new"};
           if (!row.area.disabled) provision.area = row.area.value;
-          if (!row.tenant.disabled) provision.tenantId = row.tenant.value.trim();
-          if (!row.lab.disabled) provision.laboratoryId = row.lab.value.trim();
+          if (app === "sterya") {
+            provision.tenantId = row.tenant.value.trim();
+            if (grant.role === "laboratorio") provision.laboratoryId = row.lab.value.trim();
+          }
           return {...grant,provision};
         }
         return {...grant,subject:row.selection.subject};

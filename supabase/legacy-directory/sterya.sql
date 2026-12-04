@@ -48,4 +48,39 @@ end;
 $function$;
 revoke all on function public.hub_search_legacy_profiles(text,text,text,text) from public, anon, authenticated, service_role;
 grant execute on function public.hub_search_legacy_profiles(text,text,text,text) to anon;
+
+-- The CPE role covers a whole tenant. Only offer clinics fully inside the Hub's
+-- support scope, along with their units and currently active laboratories.
+create or replace function public.hub_sterya_access_catalog(p_token text)
+returns jsonb
+language plpgsql stable security definer set search_path = '' as $function$
+begin
+  if p_token is null or octet_length(p_token) <> 43 or p_token !~ '^[A-Za-z0-9_-]{43}$'
+    or not exists (
+      select 1 from hub_legacy_directory.credentials c
+      where c.app = 'sterya'
+        and c.token_hash = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_token, 'UTF8')), 'hex')
+    )
+  then raise exception using errcode = 'PT403', message = 'Consulta não autorizada.'; end if;
+
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', t.id, 'name', t.name, 'units', scope.options, 'labs', labs.options
+    ) order by lower(t.name), t.id), '[]'::jsonb)
+    from public.tenants t
+    cross join lateral (
+      select jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name) order by lower(u.name), u.id) as options,
+        bool_and(regexp_replace(lower(trim(u.name)), '[ -]+', '_', 'g') in ('salto', 'salto_de_pirapora', 'sorocaba')) as allowed
+      from public.units u where u.tenant_id = t.id
+    ) scope
+    cross join lateral (
+      select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name) order by lower(l.name), l.id), '[]'::jsonb) as options
+      from public.laboratories l where l.tenant_id = t.id and l.active
+    ) labs
+    where t.slug = 'casal-odonto' and scope.allowed
+  );
+end;
+$function$;
+revoke all on function public.hub_sterya_access_catalog(text) from public, anon, authenticated, service_role;
+grant execute on function public.hub_sterya_access_catalog(text) to anon;
 notify pgrst, 'reload schema';

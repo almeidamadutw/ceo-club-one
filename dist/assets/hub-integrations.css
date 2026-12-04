@@ -3,20 +3,16 @@
   margin-top: 1rem;
 }
 
-.integration-grid {
+.integration-content {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
   align-items: start;
   gap: 1rem;
+  min-width: 0;
 }
 
-.integration-grid dl,
-.integration-grid dd {
+.integration-content dl,
+.integration-content dd {
   margin: 0;
-}
-
-.integration-provider + .integration-provider {
-  margin-top: .75rem;
 }
 
 .integration-provider dt {
@@ -26,4 +22,34 @@
 .integration-provider dd {
   margin-top: .25rem;
   color: var(--muted);
+}
+
+.integration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.integration-content p {
+  overflow-wrap: anywhere;
+}
+
+.integration-content button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.integration-table {
+  overflow-x: auto;
+}
+
+.integration-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.integration-table :is(th, td) {
+  padding: .55rem;
+  border-bottom: 1px solid var(--line);
 }

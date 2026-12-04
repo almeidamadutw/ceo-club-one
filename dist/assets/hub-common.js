@@ -75,6 +75,12 @@ export function safeNext(candidate) {
   const params = next.searchParams;
   if (next.pathname !== "/api/hub" || !isApp(params.get("app"))) return "/espaco/";
   if (params.get("action") === "launch") {
+    const app = params.get("app");
+    const view = params.get("view");
+    if (view === "integracoes" && ["avera", "nezva", "lyvra"].includes(app)) {
+      return "/suporte/?" + new URLSearchParams({aba:"integracoes", sistema:app});
+    }
+    if (view === "acessos" && app === "nezva") return "/suporte/?aba=gerenciar-acessos";
     if (params.get("app") === "central") {
       const filters = new URLSearchParams();
       const tab = {integracoes:"integracoes", "gerenciar-acessos":"gerenciar-acessos", acessos:"pedidos-de-acesso", aprovacoes:"aprovacoes"}[params.get("view")];
