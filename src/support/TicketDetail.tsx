@@ -102,7 +102,7 @@ function ConteudoTicket({
   const temControles = podeTriar || podeDecidir || podeIniciar || podeConcluir || aguardaDra;
   const categoria = parseCategory(ticket.categoria);
   const categoriaLabel = categoria ? centralCategories[categoria] : nomeCategoriaTicket(ticket.categoria);
-  const veAcessosHub = podeConcluir && ticket.sistema === "cc-one" && isAccessCategory(ticket.categoria);
+  const veAcessosHub = podeConcluir && (ticket.sistema === "cc-one" || ticket.sistema === "mentoria") && isAccessCategory(ticket.categoria);
   const adminLink = "/suporte/?" + new URLSearchParams({
     aba: "gerenciar-acessos", sistema: ticket.sistema, unidade: ticket.unidade ?? "", ticket: ticket.id,
   });

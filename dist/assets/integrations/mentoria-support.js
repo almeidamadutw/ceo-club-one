@@ -266,18 +266,22 @@ async function supportFinance(root) {
 }
 
 export async function mountMentoriaSupport(root, params) {
-  const logs = params.get("visao") === "historico";
+  const view = ["historico", "biblioteca"].includes(params.get("visao")) ? params.get("visao") : "financeiro";
   const nav = element("nav", "integration-actions");
   nav.setAttribute("aria-label", "Operação da Mentoria");
-  for (const [key, name] of [["financeiro", "Financeiro"], ["historico", "Histórico técnico"]]) {
-    const tab = element("a", key === (logs ? "historico" : "financeiro") ? "primary" : "secondary", name);
+  for (const [key, name] of [["financeiro", "Financeiro"], ["historico", "Histórico técnico"], ["biblioteca", "Biblioteca"]]) {
+    const tab = element("a", key === view ? "primary" : "secondary", name);
     const url = new URL(location.href);
     url.searchParams.set("visao", key);
     tab.href = url.pathname + url.search;
-    if (key === (logs ? "historico" : "financeiro")) tab.setAttribute("aria-current", "page");
+    if (key === view) tab.setAttribute("aria-current", "page");
     nav.append(tab);
   }
   root.classList.add("integration-content");
   root.append(nav);
-  await (logs ? supportLogs(root) : supportFinance(root));
+  if (view === "biblioteca") {
+    const {mountBiblioteca} = await import("./mentoria-biblioteca.js");
+    return mountBiblioteca(root);
+  }
+  await (view === "historico" ? supportLogs(root) : supportFinance(root));
 }

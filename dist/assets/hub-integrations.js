@@ -17,7 +17,7 @@ function integrationHref(system, operations = false) {
   return "/suporte/?" + query;
 }
 
-async function request(system, action, input) {
+export async function requestIntegration(system, action, input = {}) {
   let response;
   try {
     response = await fetch("/api/integrations", {
@@ -79,7 +79,7 @@ export async function showIntegrations(panel, params, operations = false) {
     content.replaceChildren(pending, controls);
     try {
       const {mountIntegration} = await system.load();
-      const cleanup = await mountIntegration(controls, {system: bridge, request: (action, input = {}) => request(bridge, action, input)});
+      const cleanup = await mountIntegration(controls, {system: bridge, request: (action, input) => requestIntegration(bridge, action, input)});
       if (typeof cleanup === "function") window.addEventListener("pagehide", cleanup, {once: true});
       pending.remove();
     } catch (error) {

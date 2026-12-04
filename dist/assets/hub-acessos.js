@@ -209,6 +209,10 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
 }
 
 export async function showAccess(parent, params, central) {
+  if (params.get("sistema") === "mentoria") {
+    const { showMentoriaAccounts } = await import("./integrations/mentoria-accounts.js");
+    return showMentoriaAccounts(parent, params.get("ticket"));
+  }
   const layout = element("section","admin-layout");
   const title = element("div","heading");
   title.append(element("h1","","Acessos do Hub"));
@@ -216,6 +220,7 @@ export async function showAccess(parent, params, central) {
   status.setAttribute("role","status");
   status.hidden = true;
   parent.append(title,status,layout);
+  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=mentoria", "Acessos da Mentoria", "secondary"));
 
   const form = element("form","admin-box");
   const formTitle = element("h2","","Cadastrar integrante");

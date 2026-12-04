@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  alphabeticalSupportOptions, centralCategories, centralStages, centralSupportTitle, centralSystems, centralUnits, isAccessCategory, isMentoriaCodeCategory, isTicketId,
+  alphabeticalSupportOptions, centralCategories, centralStages, centralSupportTitle, centralSystems, centralUnits, isAccessCategory, isTicketId,
   notificationLabels, ticketReference,
   type CentralAction, type CentralCategory, type CentralEvent, type CentralMessage,
   type CentralNotification, type CentralRole, type CentralSystem, type CentralTicket, type CentralTicketSummary, type CentralUnit,
@@ -94,6 +94,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initial.initialSystem === "mentoria" ? "mentoria" : ""));
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const Heading = guest ? "h1" : "h2";
+  const mentoriaAccess = origin === "mentoria" && isAccessCategory(category);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending) return;
@@ -135,8 +136,8 @@ function FormCard({ initial, guest, onSend, onClose }: {
           if (value === "mentoria") setUnit("mentoria");
           else if (unit === "mentoria") setUnit("");
         }} options={centralSystems} placeholder="Selecione" required alphabetical />
-        <SelectField label="Unidade" name="unidade" value={unit} onChange={(value) => setUnit(value as CentralUnit)}
-          options={origin === "cc-one" && isAccessCategory(category)
+        <SelectField label="Unidade" name="unidade" value={mentoriaAccess ? "mentoria" : unit} onChange={(value) => setUnit(value as CentralUnit)}
+          options={mentoriaAccess ? { mentoria: centralUnits.mentoria } : origin === "cc-one" && isAccessCategory(category)
             ? { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba, mentoria: "Hub · todas as unidades" }
             : centralUnits} placeholder="Selecione" required alphabetical />
       </div>
@@ -147,7 +148,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
         <input name="hub_login_alvo" autoComplete="off" autoCapitalize="none" spellCheck={false}
           placeholder="nome@ceoclubhub" maxLength={58} required />
       </label>}
-      {guest && isMentoriaCodeCategory(origin, category) && <label className={styles.field}><span>Login da Mentoria</span>
+      {mentoriaAccess && <label className={styles.field}><span>Login da Mentoria</span>
         <input name="login_alvo" autoCapitalize="none" autoComplete="username" placeholder="nome@ceoclubmentoria" maxLength={84} required />
       </label>}
       <label className={styles.field}><span>Assunto</span><input name="assunto" required minLength={3} maxLength={160}

@@ -140,6 +140,7 @@ export async function mountIntegration(container, {system, request}) {
         option.value = business.id;
         select.append(option);
       }
+      select.value = businesses[0].id;
       businessField.append(select);
       const map = button("Vincular esta unidade", () => operate(() => linkBusiness(select.value)), true);
       buttons.push(select, map);
@@ -262,5 +263,6 @@ export async function mountIntegration(container, {system, request}) {
     render();
     void operate(() => load(next));
   });
-  await operate(() => load());
+  await load();
+  render();
 }
