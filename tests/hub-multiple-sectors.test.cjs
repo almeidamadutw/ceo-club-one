@@ -50,6 +50,7 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   const upgrade = migration("20261204132203_hub_multiple_sectors");
   await db.exec(upgrade);
   await db.exec(upgrade);
+  await db.exec(migration("20261204141500_hub_short_ticket_protocol"));
 
   const rpc = async (action, input) => db.transaction(async tx => {
     await tx.exec("set local role service_role");
@@ -70,11 +71,18 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   const codeHash = hash();
   const createData = { sessionHash, username, ...fields, sectors:["RH",crc], grants:[apps.avera,apps.rh],
     identityConfirmed:true, purpose:"activate", codeHash };
+  const oldRh = "abcd1234-0000-4000-8000-000000000001";
+  await db.query("insert into public.suporte_tickets(id,sistema,unidade,categoria,etapa) values ($1,'re-human','salto','ativacao_acesso','novo')",[oldRh]);
+  await assert.rejects(rpc("create",{...createData,ticketId:"CCABCD1234"}), {code:"PT403",message:/outro aplicativo/});
+  await assert.rejects(rpc("create",{...createData,ticketId:"CC-00000000"}), {code:"PT400",message:/Não encontrei/});
+  const pending = await ticket("acesso","salto");
+  await db.query("update public.suporte_tickets set etapa='novo' where id=$1",[pending]);
+  await assert.rejects(rpc("create",{...createData,ticketId:"CC-"+pending.slice(0,8)}), {code:"PT403",message:/aprovado/});
   await assert.rejects(rpc("create",{...createData,ticketId:await ticket("acesso","sorocaba")}), {code:"PT403"});
   const validTicket = await ticket("acesso","salto");
   await assert.rejects(rpc("create",{...createData,ticketId:validTicket,
     grants:[...createData.grants,{app:"lyvra",role:"membro",units:["salto"],provision:{kind:"new",area:"invoices"}}]}), {code:"PT400"});
-  const {user} = await rpc("create",{...createData,ticketId:validTicket});
+  const {user} = await rpc("create",{...createData,ticketId:" cc-"+validTicket.slice(0,8)+" "});
   assert.deepEqual(user.sectors,[crc,"RH"]);
   assert.equal(user.sector,crc);
   assert.equal(user.isSupport,false);
@@ -126,4 +134,10 @@ test("CRC and RH share one identity with separate approved app grants and revoca
   const limited = await rpc("update-access",{...change,sectors:[crc,"Suporte"],ticketId:await ticket("troca_perfil","salto")});
   assert.equal(limited.isSupport,false);
   assert.deepEqual(limited.grants.map(g=>g.app),["avera"]);
+  const collision = await ticket("troca_perfil","salto");
+  const collidingId = collision.slice(0,8) + "-0000-4000-8000-000000000000";
+  await db.query("insert into public.suporte_tickets(id,sistema,unidade,categoria,etapa) values ($1,'re-human','salto','ativacao_acesso','novo')",[collidingId]);
+  await assert.rejects(rpc("update-access",{...change,ticketId:"CC"+collision.slice(0,8)}),{code:"PT409"});
+  await rpc("update-access",{...change,ticketId:collision});
+  await assert.rejects(rpc("update-access",{...change,ticketId:collision}),{code:"PT409"});
 });
