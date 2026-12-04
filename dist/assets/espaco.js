@@ -132,7 +132,9 @@ function ticketStaff() {
 function nativeQueue(view, title) {
   const url = new URL("https://www.ceoclubmentoria.app.br/central-suporte");
   if (view !== "chamados") url.searchParams.set("aba",view);
-  if (uuid.test(params.get("ticket") || "")) url.searchParams.set("ticket",params.get("ticket"));
+  const tickets = params.getAll("ticket");
+  const ticket = tickets.length === 1 && tickets[0].length === 36 && uuid.test(tickets[0]) ? tickets[0] : "";
+  if (ticket) url.searchParams.set("ticket",ticket);
   const direct = link(url.href,"Abrir " + title.toLocaleLowerCase("pt-BR") + " na Central","primary");
   direct.target = "_top";
   panel.append(heading(title,view === "aprovacoes" ? "Consulte os chamados que aguardam a decisão da responsável." : "Consulte os chamados e acompanhe o andamento."));
@@ -151,13 +153,15 @@ function nativeQueue(view, title) {
     notice(feedback,"");
     try {
       const {code} = await api("central-ticket-entry",{view});
-      if (typeof code !== "string" || !code) throw new Error("A Central não retornou o código de entrada.");
+      if (typeof code !== "string" || code.length !== 43 || !/^[a-zA-Z0-9_-]+$/.test(code)) throw new Error("A Central não retornou um código de entrada válido.");
       const form = document.createElement("form");
       form.hidden = true;
       form.method = "post";
       form.target = "_top";
       form.action = "https://www.ceoclubmentoria.app.br/api/central-suporte/hub-session";
-      for (const [name,value] of Object.entries({code,view})) {
+      const fields = {code,view};
+      if (ticket) fields.ticket = ticket;
+      for (const [name,value] of Object.entries(fields)) {
         const field = document.createElement("input");
         Object.assign(field,{type:"hidden",name,value});
         form.append(field);
