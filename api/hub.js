@@ -1,7 +1,7 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
-const { findProfiles } = require("../lib/hub-directory");
+const { directoryAvailability, findProfiles } = require("../lib/hub-directory");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, rpc
@@ -142,11 +142,14 @@ module.exports = async function hub(req, res) {
     }
     const session = sessionHash(req);
     if (action === "session") return res.json({ user: withAvailability(await rpc("session", { tokenHash: session }), configs) });
-    if (action === "users") return res.json({ users: await rpc("users", { sessionHash: session }) });
+    if (action === "users") {
+      const users = await rpc("users", { sessionHash: session });
+      return res.json({ users, directories: await directoryAvailability(configs, session) });
+    }
     if (action === "profiles") {
       const actor = await rpc("session", { tokenHash: session });
       if (!actor?.isSupport) reject(403, "Somente o suporte pode consultar o diretório.");
-      return res.json({ profiles: await findProfiles(configs, body) });
+      return res.json({ profiles: await findProfiles(configs, body, session) });
     }
     const ticketId = body.ticketId;
     if (!uuidPattern.test(ticketId || "")) reject(400, "Informe o chamado aprovado.");
