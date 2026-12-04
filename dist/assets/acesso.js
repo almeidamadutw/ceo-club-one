@@ -28,8 +28,8 @@ for (const anchor of document.querySelectorAll(".auth-options a")) {
   anchor.href = url;
 }
 if (changing) {
-  form.elements.password.minLength = form.elements.confirmation.minLength = 12;
-  form.elements.password.placeholder = "Pelo menos 12 caracteres";
+  form.elements.password.minLength = form.elements.confirmation.minLength = 6;
+  form.elements.password.placeholder = "Pelo menos 6 caracteres";
   $("#code-field").hidden = $("#confirm-field").hidden = false;
   form.elements.code.required = form.elements.confirmation.required = true;
   form.elements.code.disabled = form.elements.confirmation.disabled = false;
