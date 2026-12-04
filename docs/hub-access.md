@@ -50,3 +50,5 @@ A página `/suporte/` do CEO Club Hub contém Chamados, Aprovações e Abrir cha
 O formulário público usa o mesmo banco e as regras existentes de limite de envios e idempotência. Para acionar imediatamente o processador de avisos de WhatsApp após um envio público do Hub, configure `CENTRAL_SUPPORT_WHATSAPP_CRON_SECRET` no Hub com o segredo dedicado da rota de processamento. A criação do chamado registra o aviso na fila existente.
 
 Na seção **Próxima ação** do chamado, suporte pode aprovar, negar ou encaminhar um pedido recebido ou em triagem. Se o suporte encaminhar o pedido, a decisão fica com a aprovadora designada. O histórico registra a decisão e a etapa de execução continua separada.
+
+Em **Integrações**, o filtro **Sistema** mostra os serviços usados em cada aplicativo. Os painéis do AVERA e do LYVRA abrem na Central quando o conector de entrada do aplicativo está configurado e o vínculo do operador tem papel de suporte no sistema de origem. O Clinicorp do NEZVA é administrado no AVERA. As demais fichas indicam o serviço e o local de configuração disponível.

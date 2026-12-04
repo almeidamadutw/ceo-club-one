@@ -1,0 +1,29 @@
+.integration-filter {
+  max-width: 24rem;
+  margin-top: 1rem;
+}
+
+.integration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.integration-grid dl,
+.integration-grid dd {
+  margin: 0;
+}
+
+.integration-provider + .integration-provider {
+  margin-top: .75rem;
+}
+
+.integration-provider dt {
+  font-weight: 650;
+}
+
+.integration-provider dd {
+  margin-top: .25rem;
+  color: var(--muted);
+}

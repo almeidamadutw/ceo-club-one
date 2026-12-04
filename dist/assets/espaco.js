@@ -1,5 +1,6 @@
 import {accountSectors, applications, api, element, isApp, link, loginPath, notice} from "./hub-common.js";
 import {showAccess} from "./hub-acessos.js";
+import {showIntegrations} from "./hub-integrations.js";
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
@@ -148,29 +149,23 @@ function openSupport() {
       link(loginPath(location.pathname + location.search),"Entrar para consultar chamados","primary"),link("/suporte/?novo=1","Abrir chamado","secondary"));
     return;
   }
-  const authorizedTools = [
-    ["avera","integracoes","Clinicorp no AVERA"],
-    ["lyvra","integracoes","Clinicorp no LYVRA"],
-    ["nezva","acessos","Unidades do NEZVA"]
-  ].filter(([id,view]) => privileged && grants.get(id)?.ready && ((view === "acessos" && access) || (view === "integracoes" && integrations)));
-  const selectedTool = authorizedTools.find(([id]) => params.get("ferramenta") === id);
-  const links = [];
-  if (authorizedTools.length) {
-    const base = "/suporte/?" + new URLSearchParams({aba:access ? "gerenciar-acessos":"integracoes"});
-    if (selectedTool) links.push([access ? "Contas do Hub" : "Todas as integrações",base]);
-    for (const [id,,name] of authorizedTools) if (id !== selectedTool?.[0]) links.push([name, base+"&ferramenta="+id]);
-  }
-  if (links.length) panel.append(toolLinks(links));
-  if (selectedTool) return showFrame(launch(selectedTool[0],selectedTool[1]), selectedTool[2]);
   if ((access || integrations) && !privileged) {
     panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."), link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
     return;
   }
-  if (access) return showAccess(panel, params, grants.get("central"));
   if (integrations) {
-    panel.append(heading("Integrações", links.length ? "Escolha um sistema para consultar sua integração." :
-      "Nenhuma integração está disponível para a sua conta."));
-    return;
+    return showIntegrations(panel, params, grants, (app, title) => showFrame(launch(app,"integracoes"), title));
+  }
+  if (access) {
+    if (grants.get("nezva")?.ready) {
+      const base = "/suporte/?aba=gerenciar-acessos";
+      if (params.get("ferramenta") === "nezva") {
+        panel.append(toolLinks([["Contas do Hub", base]]));
+        return showFrame(launch("nezva","acessos"),"Unidades do NEZVA");
+      }
+      panel.append(toolLinks([["Unidades do NEZVA", base + "&ferramenta=nezva"]]));
+    }
+    return showAccess(panel, params, grants.get("central"));
   }
   const view = tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
   if (view === "aprovacoes" && !ticketStaff()) {
