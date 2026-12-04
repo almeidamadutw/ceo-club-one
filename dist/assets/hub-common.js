@@ -14,6 +14,12 @@ export function accountSectors(account) {
 
 export const isApp = (value) => Object.hasOwn(applications, value);
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export function normalizeTicket(value) {
+  const text = (value || "").trim();
+  if (uuid.test(text)) return text.toLowerCase();
+  const code = /^CC-?([0-9A-F]{8})$/i.exec(text);
+  return code ? "CC-" + code[1].toUpperCase() : "";
+}
 export const publicSupport = new URL("https://www.ceoclubmentoria.app.br/central-suporte?formulario=publico");
 
 export async function api(action, data) {
@@ -74,7 +80,9 @@ export function safeNext(candidate) {
       const filters = new URLSearchParams();
       const tab = {integracoes:"integracoes", "gerenciar-acessos":"gerenciar-acessos", acessos:"pedidos-de-acesso", aprovacoes:"aprovacoes"}[params.get("view")];
       if (typeof tab === "string") filters.set("aba",tab);
-      if (uuid.test(params.get("ticket") || "")) filters.set("ticket",params.get("ticket"));
+      const ticket = params.get("ticket") || "";
+      const reference = tab === "gerenciar-acessos" ? normalizeTicket(ticket) : (uuid.test(ticket) ? ticket : "");
+      if (reference) filters.set("ticket",reference);
       return "/suporte/?" + filters;
     }
     return "/espaco/?" + new URLSearchParams({app:params.get("app")});
