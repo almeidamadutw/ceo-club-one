@@ -2,12 +2,14 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { readOrigin, rpc } = require("../lib/hub-auth");
+const { digest, readOrigin, rpc } = require("../lib/hub-auth");
+const { createGuestTicket } = require("../lib/central-support-guest");
 
 test("Vercel integration credentials and origins are scoped to the Hub project and release", async t => {
   const keys = ["HUB_ORIGIN", "HUB_SUPABASE_URL", "HUB_SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY",
     "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_URL", "VERCEL", "VERCEL_ENV", "VERCEL_PROJECT_NAME",
-    "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_GIT_COMMIT_REF", "VERCEL_URL", "VERCEL_BRANCH_URL"];
+    "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_GIT_COMMIT_REF", "VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_OIDC_TOKEN",
+    "CENTRAL_SUPPORT_RATE_SECRET"];
   const original = { ...process.env };
   t.after(() => { for (const name of keys) {
     if (original[name] !== undefined) process.env[name] = original[name]; else delete process.env[name];
@@ -56,6 +58,35 @@ test("Vercel integration credentials and origins are scoped to the Hub project a
   process.env.SUPABASE_SERVICE_ROLE_KEY = fixtureJwt({ref,role:"service_role"});
   await rpc("session",{});
   assert.equal(calls.at(-1).opts.headers.Authorization,"Bearer "+process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_URL;
+  await assert.rejects(rpc("session",{}),{status:503});
+  process.env.VERCEL_OIDC_TOKEN = "production-oidc-fixture";
+  await rpc("session",{tokenHash:"fixture"});
+  assert.equal(calls.at(-1).url,central+"/functions/v1/ceo-hub-rpc");
+  assert.equal(calls.at(-1).opts.headers.Authorization,"Bearer production-oidc-fixture");
+  assert.equal(calls.at(-1).opts.headers.apikey,undefined);
+  assert.deepEqual(JSON.parse(calls.at(-1).opts.body),{functionName:"hub_auth_operation",args:{operation:"session",input:{tokenHash:"fixture"}}});
+  process.env.VERCEL_ENV = "preview";
+  process.env.VERCEL_GIT_COMMIT_REF = "work/ceo-hub-access-20261203";
+  await assert.rejects(rpc("session",{}),{status:503});
+  process.env.VERCEL_ENV = "production";
+  const ticketId = "9b72a90a-1d2a-4117-a6be-08108478f0c2";
+  global.fetch = async (url, opts) => {
+    calls.push({url:String(url),opts});
+    return Response.json(JSON.parse(opts.body).functionName === "central_suporte_create" ? ticketId : true);
+  };
+  const guestTicket = {
+    sistema:"avera", unidade:"salto", categoria:"problema_tecnico", assunto:"Teste da Central",
+    mensagem:"Verificação de abertura", nome:"Operador de teste", email:"fixture@example.test", idempotency:ticketId
+  };
+  await assert.rejects(createGuestTicket({headers:{}}, guestTicket),{status:503});
+  assert.equal(await createGuestTicket({headers:{"x-vercel-forwarded-for":"192.0.2.4"}}, guestTicket),ticketId);
+  const submitted = JSON.parse(calls.at(-1).opts.body);
+  assert.equal(submitted.functionName,"central_suporte_create");
+  assert.equal(submitted.args.p_rate_bucket,digest("central-suporte:192.0.2.4"));
+  assert.doesNotMatch(calls.at(-1).opts.body,/192\.0\.2\.4/);
 
   // Explicit configuration remains usable for an independently configured test environment.
   process.env.HUB_SUPABASE_URL = "https://test-db.example.test";
