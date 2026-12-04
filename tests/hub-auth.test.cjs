@@ -37,7 +37,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
     grant select,delete on hub_private.test_approved to service_role;
     create function hub_private.consume_ticket(ticket text, actor uuid, action text, target text, receipt jsonb)
     returns void language plpgsql as $$ begin
-      delete from hub_private.test_approved a where a.id=$1 and a.target=$4 and a.action=$3;
+      delete from hub_private.test_approved a where (a.id=$1 or 'CC-' || upper(left(a.id,8))=$1) and a.target=$4 and a.action=$3;
       if not found then raise exception using errcode='PT403',message='Aprovação obrigatória.'; end if;
     end $$;`);
   const approve = async (target, action) => {
@@ -93,7 +93,8 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   assert.equal((await request("create",{...data,ticketId:createTicket,identityConfirmed:false},adminCookie)).statusCode,400);
   assert.equal((await request("create",{...data,ticketId:createTicket,grants:[{...grant,app:"lyvra"}]},adminCookie)).statusCode,400);
   // An unapproved/incompatible mutation rolled back both its receipt and its insert.
-  const create = await request("create",{...data,ticketId:createTicket},adminCookie);
+  assert.equal((await request("create",{...data,ticketId:"CC-123"},adminCookie)).statusCode,400);
+  const create = await request("create",{...data,ticketId:" cc"+createTicket.slice(0,8)+" "},adminCookie);
   success(create);
   const code = create.data.code;
   assert.equal(create.data.user.activated,false);
