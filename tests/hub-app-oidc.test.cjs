@@ -65,7 +65,8 @@ test("registered OIDC callbacks are production-only and do not publish unverifie
   assert.equal(configuredApps().size, 0);
   process.env.VERCEL_ENV = "production";
   const installed = configuredApps();
-  assert.equal(installed.has("re-human"), false);
+  assert.equal(installed.get("re-human").callback.href, "https://re-human-liard.vercel.app/api/hub/callback");
+  assert.equal(installed.get("re-human").ready, false);
   assert.equal(installed.get("avera").oidc, true);
   assert.equal(installed.get("avera").ready, false);
 
