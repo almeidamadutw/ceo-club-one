@@ -5,7 +5,7 @@ const systems = {
   avera: {load: () => import("./integrations/avera.js")},
   nezva: {load: () => import("./integrations/avera.js")},
   lyvra: {load: () => import("./integrations/lyvra.js")},
-  sterya: {message: "A consulta ao Clinicorp faz parte do cadastro de peças do STERYA."},
+  sterya: {load: () => import("./integrations/sterya.js")},
   "re-human": {message: "O RE-HUMAN não tem controles de integração."},
   mentoria: {load: () => import("./integrations/central.js")},
   central: {load: () => import("./integrations/central.js")}
@@ -79,7 +79,7 @@ export async function showIntegrations(panel, params, operations = false) {
     content.replaceChildren(pending, controls);
     try {
       const {mountIntegration} = await system.load();
-      const cleanup = await mountIntegration(controls, {system: bridge, request: (action, input) => requestIntegration(bridge, action, input)});
+      const cleanup = await mountIntegration(controls, {system: bridge, params, request: (action, input) => requestIntegration(bridge, action, input)});
       if (typeof cleanup === "function") window.addEventListener("pagehide", cleanup, {once: true});
       pending.remove();
     } catch (error) {
