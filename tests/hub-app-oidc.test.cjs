@@ -1,0 +1,120 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { generateKeyPair, SignJWT } = require("jose");
+const api = require("../api/hub");
+const { configuredApps, opaque } = require("../lib/hub-auth");
+const { createAppOidcVerifier } = require("../lib/hub-app-oidc");
+
+const issuer = "https://oidc.vercel.com/cczone";
+const globalIssuer = "https://oidc.vercel.com";
+const audience = "https://vercel.com/cczone";
+const averaProject = "avera-crc";
+const averaProjectId = "prj_0oOqqpXt1O0NzcQYXdVhmhcvlNxu";
+
+test("OIDC authenticates only app projects in the CEO Club production team", async () => {
+  const keys = await generateKeyPair("RS256");
+  const foreignKeys = await generateKeyPair("RS256");
+  const verify = createAppOidcVerifier(new Map([
+    [issuer, async () => keys.publicKey],
+    [globalIssuer, async () => keys.publicKey]
+  ]));
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: issuer, aud: audience, sub: `owner:cczone:project:${averaProject}:environment:production`,
+    iat: now, nbf: now, exp: now + 60, owner: "cczone", owner_id: "team_VmkAxaV7wnh3QQRCAv0lmQ8m",
+    project: averaProject, project_id: averaProjectId, environment: "production"
+  };
+  const issue = (overrides, key = keys.privateKey) => new SignJWT({ ...claims, ...overrides })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" }).sign(key);
+  const avera = await issue();
+  assert.equal(await verify(avera, "avera"), true);
+  assert.equal(await verify(avera, "nezva"), true);
+  for (const app of ["lyvra", "sterya", "re-human", "mentoria", "central"]) {
+    assert.equal(await verify(avera, app), false, app);
+  }
+  assert.equal(await verify(await issue({ iss: globalIssuer }), "avera"), true);
+  for (const invalid of [
+    { iss: "https://oidc.vercel.com.example.test/cczone" }, { aud: [audience, "https://example.com"] },
+    { owner_id: "team_other" }, { owner: "other" }, { project_id: "prj_wrong123456789" },
+    { project: "re-human" }, { environment: "preview" },
+    { sub: `owner:cczone:project:${averaProject}:environment:preview` },
+    { exp: now - 60 }, { iat: now - 7200 }, { nbf: now + 60 }
+  ]) {
+    assert.equal(await verify(await issue(invalid), "avera"), false, JSON.stringify(invalid));
+  }
+  assert.equal(await verify(await issue({}, foreignKeys.privateKey), "avera"), false);
+  assert.equal(await verify("unrecognized", "avera"), false);
+});
+
+test("registered OIDC callbacks are production-only and do not publish unverified launch links", async t => {
+  const productionEnv = {
+    VERCEL: "1", VERCEL_PROJECT_NAME: "cc-one-hub", VERCEL_ENV: "production",
+    HUB_ORIGIN: "https://cc-one-hub.vercel.app", HUB_SUPABASE_URL: "https://db.example.test",
+    HUB_SUPABASE_SERVICE_ROLE_KEY: "server-only-test", HUB_APPS: "{}"
+  };
+  const before = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(productionEnv)) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  });
+  Object.assign(process.env, productionEnv, { VERCEL_ENV: "preview" });
+  assert.equal(configuredApps().size, 0);
+  process.env.VERCEL_ENV = "production";
+  const installed = configuredApps();
+  assert.deepEqual([...installed.keys()].sort(), ["avera", "lyvra", "mentoria", "nezva", "sterya"]);
+  assert.equal(installed.get("avera").oidc, true);
+  assert.equal(installed.get("avera").ready, false);
+
+  const previousFetch = global.fetch;
+  t.after(() => { global.fetch = previousFetch; });
+  const pending = { app: "avera", role: "member", units: ["salto"] };
+  const calls = [];
+  global.fetch = async (url, options) => {
+    assert.equal(url.href, "https://db.example.test/rest/v1/rpc/hub_auth_operation");
+    const { operation, input } = JSON.parse(options.body);
+    calls.push({ operation, input });
+    return Response.json(operation === "session" ? { grants: [pending] } : {});
+  };
+  const cookie = "__Host-hub=" + opaque();
+  async function request(query) {
+    const result = {
+      statusCode: 200, headers: {},
+      setHeader(key, value) { this.headers[key] = value; },
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.body = body; return this; },
+      end() { return this; }
+    };
+    await api({ method: "GET", url: "/api/hub?" + query, headers: { cookie } }, result);
+    return result;
+  }
+  assert.deepEqual((await request("action=session")).body.user.grants[0], { ...pending, ready: false, origin: null });
+  assert.equal((await request("action=launch&app=avera")).statusCode, 503);
+  const proof = "&state=" + opaque() + "&challenge=" + opaque();
+  assert.equal((await request("action=authorize&app=nezva" + proof)).statusCode, 403);
+  assert.equal(calls.filter(call => call.operation === "authorize").length, 0);
+  const authorize = await request("action=authorize&app=avera" + proof);
+  assert.equal(authorize.statusCode, 303);
+  const callback = new URL(authorize.headers.Location);
+  assert.equal(callback.origin + callback.pathname, installed.get("avera").callback.href);
+  assert.equal(calls.find(call => call.operation === "authorize").input.app, "avera");
+
+  const secret = opaque();
+  const current = installed.get("avera");
+  process.env.HUB_APPS = JSON.stringify({
+    avera: { startUrl: current.start.href, callbackUrl: current.callback.href, secret },
+    nezva: { startUrl: "https://existing.example.test/start", callbackUrl: "https://existing.example.test/callback", secret: opaque() }
+  });
+  const configured = configuredApps();
+  assert.equal(configured.get("avera").oidc, true);
+  assert.equal(configured.get("avera").secret, secret);
+  assert.equal(configured.get("avera").ready, true);
+  assert.equal(configured.get("nezva").oidc, undefined);
+  assert.equal(configured.get("nezva").ready, true);
+  const launch = await request("action=launch&app=avera");
+  assert.equal(launch.statusCode, 303);
+  assert.equal(launch.headers.Location, current.start.href);
+});

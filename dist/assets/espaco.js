@@ -32,13 +32,6 @@ function installFramePolicy() {
     origins.add("https://www.facebook.com");
     origins.add("https://web.facebook.com");
   }
-  for (const grant of grants.values()) {
-    if (!grant.ready || !grant.origin) continue;
-    try {
-      const url = new URL(grant.origin);
-      if (url.protocol === "https:" && url.origin === grant.origin) origins.add(url.origin);
-    } catch { /* Unconfigured origins cannot be embedded. */ }
-  }
   const policy = document.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = "frame-src 'self' " + [...origins].join(" ");
@@ -80,25 +73,6 @@ function openHome() {
   panel.append(section);
 }
 
-function launch(id, view) {
-  const query = new URLSearchParams({action:"launch", app:id});
-  if (view) query.set("view", view);
-  return "/api/hub?" + query;
-}
-
-function showFrame(url, title, parent = panel) {
-  const region = element("section", "app-view");
-  const toolbar = element("div", "frame-toolbar");
-  const full = link(url, "Abrir em tela cheia", "text-btn");
-  toolbar.append(element("h1", "frame-title", title), full);
-  const frame = document.createElement("iframe");
-  frame.title = title;
-  frame.referrerPolicy = "no-referrer";
-  frame.src = url;
-  frame.allow = "fullscreen; clipboard-write; microphone";
-  region.append(toolbar, frame);
-  parent.append(region);
-}
 function openApplication() {
   const grant = grants.get(appId);
   if (!isApp(appId) || !grant || appId === "central") {
@@ -106,13 +80,27 @@ function openApplication() {
     panel.append(heading("Acesso indisponível", "Seu setor não tem acesso a este aplicativo."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
     return;
   }
-  setTitle(applications[appId].name);
+  const app = applications[appId];
+  setTitle(app.name);
+  $("#work").dataset.app = appId;
+  $("#work").classList.add("with-app");
+  const entry = element("section", "app-entry");
+  entry.append(logo(appId));
+  panel.append(entry);
+
   if (!grant.ready) {
-    panel.append(heading("Aplicativo em integração", "O suporte ainda está configurando a entrada deste aplicativo pelo Hub."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
+    entry.append(heading(app.name, "A entrada pelo Hub ainda não foi ativada para este aplicativo."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
     return;
   }
-  $("#work").classList.add("with-app");
-  showFrame(launch(appId), applications[appId].name);
+
+  const status = element("p", "app-entry-status", "Abrindo sua área de trabalho…");
+  status.setAttribute("role", "status");
+  const target = "/api/hub?" + new URLSearchParams({action:"launch", app:appId});
+  const back = link("/espaco/", "Voltar à área de trabalho", "secondary");
+  entry.append(heading(app.name), status, back);
+  const handoff = window.setTimeout(() => location.replace(target),
+    matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260);
+  back.addEventListener("click", () => clearTimeout(handoff));
 }
 
 function ticketStaff() {
