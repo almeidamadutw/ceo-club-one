@@ -209,6 +209,10 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
 }
 
 export async function showAccess(parent, params, central) {
+  if (params.get("sistema") === "sterya") {
+    const {showSteryaAccounts} = await import("./integrations/sterya.js");
+    return showSteryaAccounts(parent, params);
+  }
   if (params.get("sistema") === "mentoria") {
     const { showMentoriaAccounts } = await import("./integrations/mentoria-accounts.js");
     return showMentoriaAccounts(parent, params.get("ticket"));
@@ -221,6 +225,7 @@ export async function showAccess(parent, params, central) {
   status.hidden = true;
   parent.append(title,status,layout);
   title.append(link("/suporte/?aba=gerenciar-acessos&sistema=mentoria", "Acessos da Mentoria", "secondary"));
+  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=sterya", "Acessos do STERYA", "secondary"));
 
   const form = element("form","admin-box");
   const formTitle = element("h2","","Cadastrar integrante");
