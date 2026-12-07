@@ -89,6 +89,7 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await db.exec(migration("20261207144305_hub_company_directory"));
   await db.exec(migration("20261207144431_hub_company_access_scope"));
   await db.exec(migration("20261207172408_hub_rh_assignment_scope"));
+  await db.exec(migration("20261207173301_hub_verified_native_rh_scope"));
 
 
   const [known] = await directory();
@@ -191,6 +192,43 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await approved(external);
   await assert.rejects(access("create",{...create,username:externalLogin,ticketId:external,
     grants:[{...hr,subject:randomUUID()}]}),{code:"PT403",message:/aplicativos/});
+
+  const verifiedLogin = "rh-verificado@ceoclubhub";
+  const verifiedTicket = await openTicket(pilot,known.units[0].id,randomUUID(),"acesso",verifiedLogin);
+  await approved(verifiedTicket);
+  const nativeRh = {...hr,subject:randomUUID()};
+  const verifiedNativeRh = {username:verifiedLogin,subject:nativeRh.subject,units:["SOROCABA","salto","salto"]};
+  const verifiedFields = {...pilotFields,username:verifiedLogin,ticketId:verifiedTicket,grants:[nativeRh],verifiedNativeRh};
+  const forbidden = {code:"PT403",message:/aplicativos/};
+  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:undefined}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,username:hrLogin}}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,subject:randomUUID()}}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,units:["salto"]}}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,units:"sorocaba"}}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,grants:[{...nativeRh,role:"colaborador"}]}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,grants:[{...nativeRh,provision:{kind:"new"}}]}),forbidden);
+  const appOutsideHome = {app:"avera",role:"leader",subject:randomUUID(),units:["casal-odonto-sorocaba"]};
+  await assert.rejects(access("create",{...verifiedFields,sectors:["RH","CRC / Comercial"],grants:[nativeRh,appOutsideHome]}),forbidden);
+  await assert.rejects(access("create",{...verifiedFields,branchIds:[known.units[1].id]}),{code:"PT403",message:/unidades/});
+  const externalNativeTicket = await openTicket(company.id,branch.id,randomUUID(),"acesso",verifiedLogin);
+  await approved(externalNativeTicket);
+  await assert.rejects(access("create",{...verifiedFields,companyId:company.id,branchIds:[branch.id],ticketId:externalNativeTicket}),forbidden);
+  const linkedNative = (await access("create",verifiedFields)).user;
+  assert.deepEqual(linkedNative.branchIds,[known.units[0].id]);
+  assert.deepEqual(linkedNative.grants,[{...nativeRh,provision:null}]);
+
+  const verifiedUpdate = await openTicket(pilot,known.units[0].id,randomUUID(),"troca_perfil",verifiedLogin);
+  await approved(verifiedUpdate);
+  const updateFields = {...verifiedFields,ticketId:verifiedUpdate,enabled:true};
+  await assert.rejects(access("update-access",{...updateFields,verifiedNativeRh:undefined}),forbidden);
+  assert.deepEqual((await access("update-access",updateFields)).grants,[{...nativeRh,provision:null}]);
+
+  const verifiedCode = await openTicket(pilot,known.units[0].id,randomUUID(),"ativacao_acesso",verifiedLogin);
+  await approved(verifiedCode);
+  await assert.rejects(access("issue-code",{...codeInput,username:verifiedLogin,ticketId:verifiedCode,verifiedNativeRh}),forbidden);
+  const verifiedDisable = await openTicket(pilot,known.units[0].id,randomUUID(),"desativacao_acesso",verifiedLogin);
+  await approved(verifiedDisable);
+  await assert.rejects(access("update-access",{...updateFields,ticketId:verifiedDisable,enabled:false}),forbidden);
 
   const supportLogin = "ti@ceoclubhub";
   const supportEdit = await openTicket(pilot,null,randomUUID(),"troca_perfil",supportLogin);

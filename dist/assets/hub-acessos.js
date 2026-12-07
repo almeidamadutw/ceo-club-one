@@ -717,7 +717,8 @@ export async function showAccess(parent, params) {
     const account = users.get(activeUsername);
     const sectors = selectedSectors();
     const selection = requested ?? [...rows].filter(([id,row]) => appAllowed(sectors,id,row) && row.toggle.checked)
-      .map(([app,row]) => ({app,role:row.role.value,units:splitUnits(row.units.value)}));
+      .map(([app,row]) => ({app,role:row.role.value,units:splitUnits(row.units.value),
+        subject:row.mode.value === "existing" ? row.selection.subject : ""}));
     const companyId = company.value || account?.companyId;
     const branchIds = [...new Set([
       ...(company.value ? selectedBranches().map(branch => branch.id) : []),
@@ -728,9 +729,12 @@ export async function showAccess(parent, params) {
     const companyUnits = companies.find(item => item.id === companyId)?.units || [];
     const otherRhUnits = mappedUnits("re-human",companyUnits.filter(unit => supportedUnit(unit.legacyUnit) && !branchIds.includes(unit.id)));
     const rhOutside = allGrants.some(grant => rhAccess(grant.app,grant.role) && grant.units.some(unit => otherRhUnits.includes(unit.toLowerCase())));
-    const companyWide = rhOutside || allGrants.some(grant => grant.app === "mentoria" || (grant.app === "central" && grant.role === "support"));
+    const canVerifyRh = rhOutside && formMode !== "code" && enabled.checked && selection.some(grant =>
+      rhAccess(grant.app,grant.role) && !grant.provision && uuid.test(grant.subject || ""));
+    const companyWide = (rhOutside && (!canVerifyRh || Boolean(previous))) ||
+      allGrants.some(grant => grant.app === "mentoria" || (grant.app === "central" && grant.role === "support"));
     return {mode:formMode, activated:account?.activated, enabled:enabled.checked,
-      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous, companyId, branchIds, companyWide,rhOutside};
+      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous, companyId, branchIds, companyWide,rhOutside,canVerifyRh};
   }
 
   function ticketScopeName(context) {
@@ -746,7 +750,8 @@ export async function showAccess(parent, params) {
   function updateTicketHelp() {
     const context = ticketContext();
     const description = ticketScopeName(context);
-    scopeHelp.textContent = description ? "Abrangência do chamado: " + description + ". " : "";
+    scopeHelp.textContent = (description ? "Abrangência do chamado: " + description + ". " : "") +
+      (context.canVerifyRh ? "Ao salvar, o Hub confere se o perfil de RH e suas unidades já pertencem a este login. " : "");
     newTicket.href = accessTicketHref(context);
   }
   form.addEventListener("input", updateTicketHelp);
