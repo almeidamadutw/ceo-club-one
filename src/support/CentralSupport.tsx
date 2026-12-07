@@ -14,6 +14,11 @@ const pages = {
   chamados: "Chamados", acessos: "Pedidos de acesso", aprovacoes: "Aprovações",
 } as const;
 const priorities = { baixa: "Baixa", media: "Média", alta: "Alta", urgente: "Urgente" };
+const nativeLogins = {
+  mentoria: { label: "Login da Mentoria", example: "nome@ceoclubmentoria" },
+  lyrva: { label: "Usuário do LYVRA", example: "nome@lyvrafinanceiro" },
+  sterya: { label: "Usuário do STERYA", example: "nome@cpe.ceoclub" },
+};
 type Tab = keyof typeof pages;
 type Session = { role: CentralRole; key: string };
 type Details = { canDecideForwarded: boolean; ticket: CentralTicket; events: CentralEvent[]; messages: CentralMessage[] };
@@ -93,8 +98,15 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const [origin, setOrigin] = useState<CentralSystem | "">(initial.initialSystem ?? "");
   const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initial.initialSystem === "mentoria" ? "mentoria" : ""));
   const attempt = useRef<{ body: string; key: string } | null>(null);
-  const Heading = guest ? "h1" : "h2";
-  const mentoriaAccess = origin === "mentoria" && isAccessCategory(category);
+  const Heading = initial.initialOpen ? "h1" : "h2";
+  const access = isAccessCategory(category);
+  const login = access && (origin === "mentoria" || origin === "lyrva" || origin === "sterya") ? nativeLogins[origin] : null;
+  const clinicUnits = { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba };
+  const unitOptions: Record<string, string> = origin === "mentoria" && access ? { mentoria: centralUnits.mentoria }
+    : origin === "cc-one" && access ? { ...clinicUnits, mentoria: "Hub · todas as unidades" }
+    : origin === "lyrva" && access ? { ...clinicUnits, outra: "Salto e Sorocaba" }
+    : origin === "sterya" ? clinicUnits : centralUnits;
+  const selectedUnit = origin === "mentoria" && access ? "mentoria" : Object.hasOwn(unitOptions, unit) ? unit : "";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending) return;
@@ -117,6 +129,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
     <span className={styles.emptyIcon}><Icon name="shield" /></span>
     <Heading>Chamado enviado</Heading>
     <p>Protocolo <strong>{ticketReference(created)}</strong>. Guarde esse número para falar com o suporte.</p>
+    {initial.initialOpen && !guest && <a className={styles.primary} href={"/suporte/?ticket=" + encodeURIComponent(created)}>Acompanhar chamado</a>}
     <button className={styles.outline} type="button" onClick={() => { setCreated(""); attempt.current = null; }}>Abrir outro chamado</button>
   </section>;
 
@@ -136,10 +149,8 @@ function FormCard({ initial, guest, onSend, onClose }: {
           if (value === "mentoria") setUnit("mentoria");
           else if (unit === "mentoria") setUnit("");
         }} options={centralSystems} placeholder="Selecione" required alphabetical />
-        <SelectField label="Unidade" name="unidade" value={mentoriaAccess ? "mentoria" : unit} onChange={(value) => setUnit(value as CentralUnit)}
-          options={mentoriaAccess ? { mentoria: centralUnits.mentoria } : origin === "cc-one" && isAccessCategory(category)
-            ? { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba, mentoria: "Hub · todas as unidades" }
-            : centralUnits} placeholder="Selecione" required alphabetical />
+        <SelectField label="Unidade" name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
+          options={unitOptions} placeholder="Selecione" required alphabetical />
       </div>
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
         options={centralCategories} placeholder="Selecione" required alphabetical />
@@ -148,8 +159,8 @@ function FormCard({ initial, guest, onSend, onClose }: {
         <input name="hub_login_alvo" autoComplete="off" autoCapitalize="none" spellCheck={false}
           placeholder="nome@ceoclubhub" maxLength={58} required />
       </label>}
-      {mentoriaAccess && <label className={styles.field}><span>Login da Mentoria</span>
-        <input name="login_alvo" autoCapitalize="none" autoComplete="username" placeholder="nome@ceoclubmentoria" maxLength={84} required />
+      {login && <label className={styles.field}><span>{login.label}</span>
+        <input name="login_alvo" autoCapitalize="none" autoComplete="username" spellCheck={false} placeholder={login.example} maxLength={84} required />
       </label>}
       <label className={styles.field}><span>Assunto</span><input name="assunto" required minLength={3} maxLength={160}
         placeholder={category && isAccessCategory(category) ? "Ex. Ativar acesso ao Finance" : "Ex. Ajustar relatório de acompanhamento"} /></label>
@@ -189,7 +200,7 @@ export default function CentralSupport(initial: Initial) {
   const detailPanel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (initial.initialOpen || !initial.isSignedIn) return;
+    if (!initial.isSignedIn) return;
     let active = true;
     let generation = 0;
 
@@ -254,10 +265,10 @@ export default function CentralSupport(initial: Initial) {
       window.removeEventListener("focus", resolveHub);
       window.removeEventListener("central-ticket-session-invalid", invalid);
     };
-  }, [initial.initialOpen, initial.isSignedIn]);
+  }, [initial.isSignedIn]);
 
   const refreshList = useCallback(async (previous?: () => boolean) => {
-    if (!session) return;
+    if (!session || initial.initialOpen) return;
     const params = new URLSearchParams({ page: String(page), aba: tab });
     for (const [key, value] of Object.entries(filters)) {
       if (value) params.set(key, value);
@@ -273,15 +284,15 @@ export default function CentralSupport(initial: Initial) {
     } finally {
       if (!previous?.() && account.current === session.key) setLoading(false);
     }
-  }, [session, filters, tab, page]);
+  }, [session, filters, tab, page, initial.initialOpen]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || initial.initialOpen) return;
     let cancelled = false;
     const timer = window.setTimeout(() => void refreshList(() => cancelled), filters.busca ? 250 : 0);
     const interval = window.setInterval(() => void refreshList(() => cancelled), 20000);
     return () => { cancelled = true; window.clearTimeout(timer); window.clearInterval(interval); };
-  }, [session, refreshList, filters.busca]);
+  }, [session, refreshList, filters.busca, initial.initialOpen]);
 
   const refreshDetails = useCallback(async (id: string, previous?: () => boolean) => {
     if (!session) return false;
@@ -371,7 +382,7 @@ export default function CentralSupport(initial: Initial) {
 
   async function create(body: Record<string, unknown>) {
     const result = await request<{ id: string }>(session ? "" : "?guest=1", session, body);
-    if (session && account.current === session.key) {
+    if (session && account.current === session.key && !initial.initialOpen) {
       setNotice("Chamado " + ticketReference(result.id) + " criado.");
       selectTicket(result.id);
       await refreshList();
@@ -419,7 +430,12 @@ export default function CentralSupport(initial: Initial) {
   const current = details?.ticket.id === selected ? details : null;
 
   if (initial.initialOpen) {
-    return <div className={styles.root}><FormCard initial={initial} guest onSend={create} /></div>;
+    if (initial.isSignedIn && session === undefined) {
+      return <div className={styles.root}><div className={styles.hint} role="status">
+        {sessionError ? <>{sessionError} <button type="button" className={styles.textButton} onClick={() => window.location.reload()}>Tentar novamente</button></> : "Verificando sua sessão…"}
+      </div></div>;
+    }
+    return <div className={styles.root}><FormCard key={session?.key ?? "guest"} initial={initial} guest={!session} onSend={create} /></div>;
   }
 
   return <div className={styles.root}>

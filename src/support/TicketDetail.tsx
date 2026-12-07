@@ -102,9 +102,16 @@ function ConteudoTicket({
   const temControles = podeTriar || podeDecidir || podeIniciar || podeConcluir || aguardaDra;
   const categoria = parseCategory(ticket.categoria);
   const categoriaLabel = categoria ? centralCategories[categoria] : nomeCategoriaTicket(ticket.categoria);
-  const veAcessosHub = podeConcluir && (ticket.sistema === "cc-one" || ticket.sistema === "mentoria") && isAccessCategory(ticket.categoria);
+  const veAcessosHub = podeConcluir && ["cc-one", "mentoria", "lyrva", "sterya"].includes(ticket.sistema) && isAccessCategory(ticket.categoria);
+  const unidadeClinica = ticket.unidade === "salto" || ticket.unidade === "sorocaba";
+  const veIntegracaoSteryA = podeConcluir && ticket.sistema === "sterya" && unidadeClinica &&
+    ["mudanca", "problema_tecnico", "bug"].includes(categoria ?? "");
   const adminLink = "/suporte/?" + new URLSearchParams({
-    aba: "gerenciar-acessos", sistema: ticket.sistema, unidade: ticket.unidade ?? "", ticket: ticket.id,
+    aba: "gerenciar-acessos", sistema: ticket.sistema === "lyrva" ? "lyvra" : ticket.sistema,
+    unidade: ticket.unidade ?? "", ticket: ticket.id,
+  });
+  const integrationLink = "/suporte/?" + new URLSearchParams({
+    aba: "integracoes", sistema: "sterya", unidade: ticket.unidade ?? "", ticket: ticket.id,
   });
 
   async function copiarLinkAprovacao() {
@@ -239,6 +246,9 @@ function ConteudoTicket({
           <a className={styles.secondary} href={adminLink}>
             Gerenciar acesso deste chamado
           </a>
+        </div>}
+        {veIntegracaoSteryA && <div className={styles.actions}>
+          <a className={styles.secondary} href={integrationLink}>Gerenciar integração deste chamado</a>
         </div>}
 
         {temControles && (
