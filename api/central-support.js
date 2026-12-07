@@ -2,8 +2,9 @@
 
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const { HubError, databaseRpc, digest, opaque, opaquePattern, readOrigin, reject, sessionHash, uuidPattern } = require("../lib/hub-auth");
-const { createGuestTicket, wakeGuestNotifications } = require("../lib/central-support-guest");
+const { createGuestTicket, validateHubAccessTicket, wakeGuestNotifications } = require("../lib/central-support-guest");
 const { legacyIdentity, mentoriaEntry } = require("../lib/mentoria-session");
+const { companyDirectory, optionalSession } = require("../lib/hub-companies");
 
 const upstream = new URL("https://www.ceoclubmentoria.app.br/api/central-suporte");
 const cookieName = "__Host-hub-ticket";
@@ -95,19 +96,27 @@ module.exports = async function centralSupport(req, res) {
       const actor = await legacyIdentity(req);
       return res.json({ role: actor.role, canOperateMentoria: actor.canOperateMentoria });
     }
+    if (local.searchParams.get("mode") === "company-directory") {
+      if (req.method !== "GET") reject(405, "Método incorreto.");
+      const companies = await companyDirectory(optionalSession(req), local.searchParams.get("companyId"));
+      return res.json({ ok: true, companies });
+    }
     const guest = local.searchParams.get("guest") === "1";
     if (guest && (req.method !== "POST" || media !== "application/json")) reject(415, "Formato de envio inválido.");
     if (req.method === "POST" && !["application/json", "multipart/form-data"].includes(media)) reject(415, "Formato de envio inválido.");
 
     const body = req.method === "POST" ? await readBody(req, media === "multipart/form-data" ? proofLimit : jsonLimit) : undefined;
-    if (guest) {
-      let ticket;
+    let ticket;
+    if (body && media === "application/json") {
       try { ticket = JSON.parse(body.toString("utf8")); } catch { reject(400, "Não foi possível ler a solicitação."); }
       if (!ticket || typeof ticket !== "object" || Array.isArray(ticket)) reject(400, "Solicitação inválida.");
+    }
+    if (guest) {
       const id = await createGuestTicket(req, ticket);
       await wakeGuestNotifications();
       return res.json({ ok: true, id });
     }
+    if (ticket?.action === "create") validateHubAccessTicket(ticket);
 
     const target = new URL(upstream);
     target.search = local.search;

@@ -27,4 +27,14 @@ test("Hub access ticket links retain the requested operation and the replaced pr
   assert.equal(createLink({ mode: "edit", enabled: false }).get("categoria"), "desativacao_acesso");
   assert.equal(createLink({ mode: "edit", enabled: true }).get("categoria"), "troca_perfil");
   assert.equal(createLink({ mode: "create", username: "@ceoclubhub" }).get("usuario"), null);
+  const companyId = "e9bc1de2-6ec4-41cc-9bd4-7310381b408b";
+  const branchId = "3a708c1b-9c74-488e-9ec5-54fe1b21eb72";
+  const anotherBranchId = "6bae371a-b03d-4296-8a5b-d0c06e055512";
+  const branch = createLink({ mode: "create", companyId, branchIds: [branchId], scope: "salto" });
+  assert.equal(branch.get("empresa"), companyId);
+  assert.equal(branch.get("unidadeId"), branchId);
+  assert.equal(branch.get("unidade"), null);
+  assert.equal(createLink({ mode: "create", companyId }).get("abrangencia"), null);
+  assert.equal(createLink({ mode: "edit", companyId, branchIds: [branchId, anotherBranchId] }).get("abrangencia"), "todas");
+  assert.equal(createLink({ mode: "edit", companyId, branchIds: [branchId], companyWide: true }).get("abrangencia"), "todas");
 });

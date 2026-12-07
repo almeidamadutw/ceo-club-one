@@ -98,6 +98,13 @@ a.app-card:hover { background:#f2f6fb; border-color:#9eafc6; }
 .tool-links,.actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-bottom:1rem; }
 #global-error { margin:1rem; }
 .admin-layout { display:grid; gap:1.25rem; align-items:start; }
+.admin-layout.access-workspace { grid-template-columns:minmax(0,1fr); }
+.heading > .tool-links { margin-top:1rem; margin-bottom:0; }
+.access-suggestions { display:grid; gap:.7rem; padding:1rem; border:1px solid var(--line); border-radius:.45rem; background:#f6f9fd; }
+.access-profile-match { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.55rem; }
+.access-filters,.access-native-manager { padding:clamp(1rem,2.6vw,2rem); }
+.access-filters { border-top:1px solid var(--line); }
+.access-native-manager { border-top:1px solid var(--line); }
 .admin-box { padding:clamp(1rem,2.6vw,2rem); display:grid; gap:1rem; border:1px solid var(--line); border-radius:.65rem; background:white; }
 .access-card-header { display:grid; justify-items:start; gap:.45rem; }
 .access-card-header .text-btn { padding-inline:0; min-height:2rem; }

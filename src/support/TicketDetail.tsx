@@ -3,10 +3,10 @@ import {
   centralCategories,
   centralStages,
   centralSystems,
-  centralUnits,
   isAccessCategory,
   parseCategory,
   ticketReference,
+  ticketUnitLabel,
   type CentralAction,
   type CentralEvent,
   type CentralMessage,
@@ -114,7 +114,11 @@ function ConteudoTicket({
     aba: "gerenciar-acessos", sistema: ticket.sistema === "lyrva" ? "lyvra" : ticket.sistema,
     unidade: ticket.unidade ?? "", ticket: ticket.id,
     ...(ticket.sistema === "cc-one" && ticket.hub_login_alvo ? { usuario: ticket.hub_login_alvo } : {}),
+    ...(ticket.hub_company_id ? { empresa: ticket.hub_company_id } : {}),
+    ...(ticket.hub_branch_id ? { unidadeId: ticket.hub_branch_id }
+      : ticket.hub_company_id && ticket.hub_branch_id === null ? { abrangencia: "todas" } : {}),
   });
+  const unidade = ticketUnitLabel(ticket);
   const integrationLink = "/suporte/?" + new URLSearchParams({
     aba: "integracoes", sistema: "sterya", unidade: ticket.unidade ?? "", ticket: ticket.id,
   });
@@ -229,8 +233,8 @@ function ConteudoTicket({
         <dl className={styles.facts}>
           <div><dt>Sistema</dt><dd>{centralSystems[ticket.sistema]}</dd></div>
           {ticket.hub_login_alvo && <div><dt>Usuário do Hub</dt><dd>{ticket.hub_login_alvo}</dd></div>}
-          {ticket.unidade && <div><dt>Unidade</dt><dd>{ticket.hub_login_alvo && ticket.unidade === "mentoria"
-            ? "Hub · todas as unidades" : centralUnits[ticket.unidade]}</dd></div>}
+          {ticket.hub_company_name && <div><dt>Empresa</dt><dd>{ticket.hub_company_name}</dd></div>}
+          {unidade && <div><dt>Unidade</dt><dd>{unidade}</dd></div>}
           <div><dt>Pedido</dt><dd>{categoriaLabel}</dd></div>
           {equipe && <div><dt>Prioridade</dt><dd>{nomePrioridadeTicket(ticket.prioridade)}</dd></div>}
           {equipe && ticket.responsavel_nome && <div><dt>Responsável</dt><dd>{ticket.responsavel_nome}</dd></div>}

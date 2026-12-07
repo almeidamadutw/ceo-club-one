@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   alphabeticalSupportOptions, centralCategories, centralStages, centralSupportTitle, centralSystems, centralUnits, isAccessCategory, isTicketId,
-  notificationLabels, ticketReference,
+  notificationLabels, ticketReference, ticketUnitLabel,
   type CentralAction, type CentralCategory, type CentralEvent, type CentralMessage,
   type CentralNotification, type CentralRole, type CentralSystem, type CentralTicket, type CentralTicketSummary, type CentralUnit,
 } from "./definitions";
@@ -14,17 +14,15 @@ const pages = {
   chamados: "Chamados", acessos: "Pedidos de acesso", aprovacoes: "Aprovações",
 } as const;
 const priorities = { baixa: "Baixa", media: "Média", alta: "Alta", urgente: "Urgente" };
-const nativeLogins = {
-  mentoria: { label: "Login da Mentoria", example: "nome@ceoclubmentoria" },
-  lyrva: { label: "Usuário do LYVRA", example: "nome@lyvrafinanceiro" },
-  sterya: { label: "Usuário do STERYA", example: "nome@cpe.ceoclub" },
-};
 type Tab = keyof typeof pages;
 type Session = { role: CentralRole; key: string };
 type Details = { canDecideForwarded: boolean; canCancel: boolean; ticket: CentralTicket; events: CentralEvent[]; messages: CentralMessage[] };
 export type Initial = {
   initialSystem?: CentralSystem;
   initialUnit?: CentralUnit;
+  initialCompanyId?: string;
+  initialBranchId?: string;
+  initialAccessAllUnits?: boolean;
   initialCategory?: CentralCategory;
   initialTicket?: string;
   initialOpen: boolean;
@@ -76,18 +74,38 @@ function describe(error: unknown) {
   return error instanceof Error ? error.message : "Não foi possível concluir a solicitação.";
 }
 
-function SelectField({ label, name, value, onChange, options, placeholder, required, alphabetical = false }: {
-  label: string; name: string; value: string; onChange: (value: string) => void; options: Record<string, string>; placeholder: string; required?: boolean; alphabetical?: boolean;
+function SelectField({ label, name, value, onChange, options, placeholder, required, disabled, alphabetical = false }: {
+  label: string; name: string; value: string; onChange: (value: string) => void; options: Record<string, string>; placeholder: string;
+  required?: boolean; disabled?: boolean; alphabetical?: boolean;
 }) {
   const id = useId();
   const entries = alphabetical ? alphabeticalSupportOptions(options) : Object.entries(options);
   return <div className={styles.field}>
     <label htmlFor={id}>{label}</label>
-    <select id={id} name={name} value={value} onChange={(event) => onChange(event.target.value)} required={required}>
+    <select id={id} name={name} value={value} onChange={(event) => onChange(event.target.value)} required={required} disabled={disabled}>
       <option value="">{placeholder}</option>
       {entries.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
   </div>;
+}
+
+type DirectoryUnit = { id: string; name: string; legacyUnit: CentralUnit | null };
+type DirectoryCompany = { id: string; name: string; units: DirectoryUnit[] };
+type CompanySelection = { companyId: string; branchId: string };
+const allCompanyUnits = "todas";
+const noCompany = { companyId: "", branchId: "" };
+
+function initialCompanySelection(companies: DirectoryCompany[], initial: Initial): CompanySelection {
+  const matchUnit = (unit: DirectoryUnit) => initial.initialBranchId ? unit.id === initial.initialBranchId
+    : (initial.initialUnit === "salto" || initial.initialUnit === "sorocaba") && unit.legacyUnit === initial.initialUnit;
+  const matchingCompanies = companies.filter((company) => company.units.some(initial.initialAccessAllUnits && initial.initialUnit === "mentoria"
+    ? ({legacyUnit}) => legacyUnit === "salto" || legacyUnit === "sorocaba" : matchUnit));
+  const company = initial.initialCompanyId ? companies.find(({id}) => id === initial.initialCompanyId)
+    : matchingCompanies.length === 1 ? matchingCompanies[0] : companies.length === 1 ? companies[0] : undefined;
+  if (!company) return noCompany;
+  const matchingUnits = company.units.filter(matchUnit);
+  const branchId = initial.initialAccessAllUnits ? allCompanyUnits : matchingUnits.length === 1 ? matchingUnits[0].id : "";
+  return { companyId: company.id, branchId };
 }
 
 function FormCard({ initial, guest, onSend, onClose }: {
@@ -99,22 +117,62 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const [category, setCategory] = useState<CentralCategory | "">(initial.initialCategory ?? "");
   const [origin, setOrigin] = useState<CentralSystem | "">(initial.initialSystem ?? "");
   const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initial.initialSystem === "mentoria" ? "mentoria" : ""));
+  const [companies, setCompanies] = useState<DirectoryCompany[] | null>(null);
+  const [directoryError, setDirectoryError] = useState(false);
+  const [directoryAttempt, setDirectoryAttempt] = useState(0);
+  const [companySelection, setCompanySelection] = useState<CompanySelection | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const Heading = initial.initialOpen ? "h1" : "h2";
   const access = isAccessCategory(category);
-  const hubAccess = origin === "cc-one" && access;
-  const login = access && (origin === "mentoria" || origin === "lyrva" || origin === "sterya") ? nativeLogins[origin] : null;
   const clinicUnits = { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba };
-  const unitOptions: Record<string, string> = origin === "mentoria" && access ? { mentoria: centralUnits.mentoria }
-    : hubAccess ? { ...clinicUnits, mentoria: "Hub · todas as unidades" }
-    : origin === "lyrva" && access ? { ...clinicUnits, outra: "Salto e Sorocaba" }
-    : origin === "sterya" ? clinicUnits : centralUnits;
-  const selectedUnit = origin === "mentoria" && access ? "mentoria" : Object.hasOwn(unitOptions, unit) ? unit : "";
+  const unitOptions = origin === "sterya" ? clinicUnits : centralUnits;
+  const selectedUnit = Object.hasOwn(unitOptions, unit) ? unit : "";
+  const prefillCompany = access || initial.initialCompanyId || initial.initialBranchId;
+  const selection = companySelection ?? (prefillCompany ? initialCompanySelection(companies ?? [], initial) : noCompany);
+  const selectedCompany = companies?.find(({ id }) => id === selection.companyId);
+  const selectedBranch = selectedCompany?.units.find(({ id }) => id === selection.branchId);
+  const useCompanyScope = access || Boolean(selectedCompany);
+  const canSelectCompanyWide = Boolean(selectedCompany && (!access || selectedCompany.units.length));
+  const companyWide = canSelectCompanyWide && selection.branchId === allCompanyUnits;
+  const scopeReady = !useCompanyScope || Boolean(selectedCompany && (selectedBranch || companyWide));
+  const branches = Object.fromEntries(selectedCompany?.units.map(({id, name}) => [id, name]) ?? []);
+  if (canSelectCompanyWide) branches[allCompanyUnits] = "Todas as unidades da empresa";
+  const hasCategory = Boolean(category);
+
+  useEffect(() => {
+    if (!hasCategory || companies) return;
+    let cancelled = false;
+    const query = new URLSearchParams({ mode: "company-directory" });
+    if (initial.initialCompanyId) query.set("companyId", initial.initialCompanyId);
+    setDirectoryError(false);
+    void request<{ companies: DirectoryCompany[] }>("?" + query).then(({ companies: directory }) => {
+      if (!Array.isArray(directory)) throw new Error("Diretório indisponível.");
+      if (!cancelled) setCompanies(directory);
+    }).catch(() => {
+      if (!cancelled) setDirectoryError(true);
+    });
+    return () => { cancelled = true; };
+  }, [hasCategory, companies, directoryAttempt, initial.initialCompanyId]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending) return;
     setError("");
-    const body = Object.fromEntries(new FormData(event.currentTarget));
+    if (!scopeReady) {
+      setError(access ? "Selecione a empresa e a unidade para a qual deseja solicitar acesso." : "Selecione a unidade desta empresa.");
+      return;
+    }
+    const values = new FormData(event.currentTarget);
+    values.delete("companyId");
+    values.delete("branchId");
+    const body = {
+      ...Object.fromEntries(values),
+      ...(access ? { sistema: "cc-one" } : {}),
+      ...(selectedCompany ? {
+        companyId: selectedCompany.id, branchId: selectedBranch?.id ?? null,
+        unidade: companyWide ? "mentoria" : selectedBranch?.legacyUnit ?? "outra",
+      } : {}),
+    };
     const encoded = JSON.stringify(body);
     if (attempt.current?.body !== encoded) attempt.current = { body: encoded, key: crypto.randomUUID() };
     setSending(true);
@@ -142,41 +200,53 @@ function FormCard({ initial, guest, onSend, onClose }: {
       {onClose && <button type="button" className={styles.iconButton} aria-label="Fechar formulário" onClick={onClose}><Icon name="close" /></button>}
     </div>
     <form onSubmit={submit} className={styles.form}>
-      {guest && <div className={styles.formGrid}>
-        <label className={styles.field}><span>Seu nome</span><input name="nome" autoComplete="name" required minLength={2} maxLength={120} /></label>
-        <label className={styles.field}><span>E-mail para retorno</span><input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-      </div>}
-      <div className={styles.formGrid}>
-        <SelectField label="Sistema" name="sistema" value={origin} onChange={(value) => {
-          setOrigin(value as CentralSystem);
-          if (value === "mentoria") setUnit("mentoria");
-          else if (unit === "mentoria") setUnit("");
-        }} options={centralSystems} placeholder="Selecione" required alphabetical />
-        <SelectField label={hubAccess ? "Abrangência do acesso" : "Unidade"} name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
-          options={unitOptions} placeholder="Selecione" required alphabetical />
-      </div>
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
         options={centralCategories} placeholder="Selecione" required alphabetical />
-      {hubAccess && <>
-        <p className={styles.hint}>Use “Hub · todas as unidades” quando a conta já tiver ou precisar de acesso em mais de uma unidade.</p>
+      {category && <>
+        {access ? <label className={styles.field}><span>Sistema</span><input value={centralSystems["cc-one"]} readOnly /></label>
+          : <SelectField label="Sistema" name="sistema" value={origin} onChange={(value) => {
+            setOrigin(value as CentralSystem);
+            if (value === "mentoria") setUnit("mentoria");
+            else if (unit === "mentoria") setUnit("");
+          }} options={centralSystems} placeholder="Selecione" required alphabetical />}
+        <div className={styles.formGrid}>
+          <SelectField label="Empresa" name="companyId" value={selectedCompany?.id ?? ""}
+            onChange={(companyId) => setCompanySelection({ companyId, branchId: "" })}
+            options={Object.fromEntries(companies?.map(({id, name}) => [id, name]) ?? [])}
+            placeholder={access ? "Selecione" : "Sem empresa selecionada"} required={access} disabled={!companies?.length} alphabetical />
+          {useCompanyScope ? <SelectField label={access ? "Unidade do acesso" : "Unidade"} name="branchId"
+            value={Object.hasOwn(branches, selection.branchId) ? selection.branchId : ""}
+            onChange={(branchId) => setCompanySelection({ companyId: selection.companyId, branchId })}
+            options={branches} placeholder="Selecione" required disabled={!selectedCompany || (access && !selectedCompany.units.length)} />
+            : <SelectField label="Unidade" name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
+              options={unitOptions} placeholder="Selecione" required alphabetical />}
+        </div>
+        {directoryError ? <p className={styles.error} role="alert">Não foi possível carregar empresas e unidades. {" "}
+          <button className={styles.textButton} type="button" onClick={() => { setDirectoryError(false); setDirectoryAttempt((value) => value + 1); }}>Tentar novamente</button>
+        </p> : companies === null ? <p className={styles.hint} role="status">Carregando empresas e unidades…</p>
+          : !companies.length ? <p className={styles.hint} role="status">Não há empresas disponíveis para este pedido.</p>
+            : access && selectedCompany && !selectedCompany.units.length ? <p className={styles.hint} role="status">Cadastre uma unidade nesta empresa para solicitar o acesso.</p> : null}
+      </>}
+      {access && (
         <label className={styles.field}>
           <span>Usuário do Hub para este pedido</span>
           <input name="hub_login_alvo" autoComplete="off" autoCapitalize="none" spellCheck={false}
             placeholder="nome@ceoclubhub" defaultValue={initial.initialHubLogin} maxLength={58} required />
         </label>
-      </>}
-      {login && <label className={styles.field}><span>{login.label}</span>
-        <input name="login_alvo" autoCapitalize="none" autoComplete="username" spellCheck={false} placeholder={login.example} maxLength={84} required />
-      </label>}
+      )}
+      {guest && <div className={styles.formGrid}>
+        <label className={styles.field}><span>Seu nome</span><input name="nome" autoComplete="name" required minLength={2} maxLength={120} /></label>
+        <label className={styles.field}><span>E-mail para retorno</span><input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+      </div>}
       <label className={styles.field}><span>Assunto</span><input name="assunto" required minLength={3} maxLength={160}
-        placeholder={category && isAccessCategory(category) ? "Ex. Ativar acesso ao Finance" : "Ex. Ajustar relatório de acompanhamento"} /></label>
+        placeholder={access ? "Ex. Criar acesso para integrante da equipe" : "Ex. Ajustar relatório de acompanhamento"} /></label>
       <label className={styles.field}><span>Descrição</span><textarea name="mensagem" rows={4} required minLength={5} maxLength={5000}
         defaultValue={initial.previousAccessTicket ? `Pedido referente ao chamado ${initial.previousAccessTicket}.\n\n` : undefined}
-        placeholder={category && isAccessCategory(category) ? "Informe o login ou a pessoa que precisa de acesso e o que deve ser alterado." : "Explique o que aconteceu ou o que você gostaria de mudar."} /></label>
+        placeholder={access ? "Informe o nome da pessoa e o que precisa ser feito no acesso." : "Explique o que aconteceu ou o que você gostaria de mudar."} /></label>
       <div hidden aria-hidden="true"><input name="confirmacao" tabIndex={-1} autoComplete="off" /></div>
       <p className={styles.hint}>Evite incluir senhas, códigos de acesso ou dados de pacientes.</p>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div className={styles.formActions}><button className={styles.primary} disabled={sending}>{sending ? "Enviando…" : "Enviar chamado"}</button></div>
+      <div className={styles.formActions}><button className={styles.primary} disabled={sending || !scopeReady}>{sending ? "Enviando…" : "Enviar chamado"}</button></div>
     </form>
   </section>;
 }
@@ -511,7 +581,7 @@ export default function CentralSupport(initial: Initial) {
                   <span className={styles.ticketLead}><span>{ticketReference(ticket.id)}</span>
                     <span className={styles.stage} data-stage={ticket.etapa}>{centralStages[ticket.etapa]}</span></span>
                   <strong>{ticket.assunto || "Chamado sem assunto"}</strong>
-                  <span className={styles.ticketMeta}><span>{centralSystems[ticket.sistema]}{ticket.unidade && (" · " + centralUnits[ticket.unidade])}</span>
+                  <span className={styles.ticketMeta}><span>{[centralSystems[ticket.sistema], ticket.hub_company_name, ticketUnitLabel(ticket)].filter(Boolean).join(" · ")}</span>
                     {ticket.updated_at && <time dateTime={ticket.updated_at}>{timeFormat.format(new Date(ticket.updated_at))}</time>}</span>
                 </button>
               </li>)}

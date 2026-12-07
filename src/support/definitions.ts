@@ -77,6 +77,10 @@ export type CentralTicket = {
   responsavel_nome: string | null;
   sistema: CentralSystem;
   hub_login_alvo: string | null;
+  hub_company_id?: string | null;
+  hub_branch_id?: string | null;
+  hub_company_name?: string | null;
+  hub_branch_name?: string | null;
   unidade: CentralUnit | null;
   etapa: CentralStage;
   identidade_verificada: boolean;
@@ -89,7 +93,16 @@ export type CentralTicket = {
   tem_comprovante: boolean;
 };
 
-export type CentralTicketSummary = Pick<CentralTicket, "id" | "assunto" | "sistema" | "unidade" | "etapa" | "updated_at">;
+export type CentralTicketSummary = Pick<CentralTicket, "id" | "assunto" | "sistema" | "unidade" | "etapa" | "updated_at"
+  | "hub_company_id" | "hub_branch_id" | "hub_company_name" | "hub_branch_name">;
+
+export function ticketUnitLabel(ticket: Pick<CentralTicketSummary, "unidade" | "hub_company_id" | "hub_branch_id" | "hub_branch_name">
+  & Partial<Pick<CentralTicket, "hub_login_alvo">>) {
+  if (ticket.hub_branch_name) return ticket.hub_branch_name;
+  if (ticket.hub_company_id && ticket.hub_branch_id === null) return "Todas as unidades da empresa";
+  if (ticket.hub_login_alvo && ticket.unidade === "mentoria") return "Hub · todas as unidades";
+  return ticket.unidade ? centralUnits[ticket.unidade] : null;
+}
 
 export type CentralEvent = {
   id: string;

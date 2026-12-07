@@ -2,13 +2,14 @@
 
 const { createHash } = require("node:crypto");
 const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
+const { accountCompany, companyAdmin, companyDirectory, verifyDirectoryBranch } = require("../lib/hub-companies");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
 } = require("../lib/hub-auth");
 
-const reads = new Set(["session", "users", "launch", "authorize", "sterya-access-options"]);
-const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "exchange", "introspect"]);
+const reads = new Set(["session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
+const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "exchange", "introspect", "save-company"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
@@ -152,6 +153,18 @@ module.exports = async function hub(req, res) {
       return safeRedirect(res, target);
     }
     const session = sessionHash(req);
+    if (action === "company-directory") {
+      return res.json({ companies: await companyDirectory(session, null, true) });
+    }
+    if (action === "companies") {
+      return res.json({ companies: await companyAdmin(session, "list") });
+    }
+    if (action === "save-company") {
+      const company = body.company;
+      if (!company || typeof company !== "object" || Array.isArray(company) ||
+          (company.id != null && (typeof company.id !== "string" || !uuidPattern.test(company.id)))) reject(400, "Confira os dados da empresa.");
+      return res.json({ company: await companyAdmin(session, company.id ? "update" : "create", company) });
+    }
     if (action === "central-ticket-entry") {
       if (!centralTicketViews.has(body.view)) reject(400, "Aba da Central inválida.");
       const code = opaque();
@@ -178,6 +191,7 @@ module.exports = async function hub(req, res) {
     if (action === "profiles") {
       const actor = await rpc("session", { tokenHash: session });
       if (!actor?.isSupport) reject(403, "Somente o suporte pode consultar o diretório.");
+      await verifyDirectoryBranch(body, session);
       return res.json({ profiles: await findProfiles(configs, body, session) });
     }
     const reference = typeof body.ticketId === "string" ? body.ticketId.trim() : "";
@@ -185,7 +199,7 @@ module.exports = async function hub(req, res) {
     if (!protocol && !uuidPattern.test(reference)) reject(400, "Informe o protocolo da Central no formato CC-XXXXXXXX.");
     const ticketId = protocol ? "CC-" + protocol[1].toUpperCase() : reference;
     const data = { sessionHash: session, ticketId, username: username(body.username) };
-    if (action !== "issue-code") Object.assign(data, accountFields(body));
+    if (action !== "issue-code") Object.assign(data, accountFields(body), accountCompany(body));
     if (action === "update-access") {
       if (typeof body.enabled !== "boolean") reject(400, "Confira a situação da conta.");
       return res.json({ user: await rpc(action, { ...data, enabled: body.enabled }) });

@@ -32,12 +32,14 @@ function checkbox(label, value) {
 
 export async function showLyvraAccounts(container, params) {
   const ticketId = params.get("ticket");
-  const heading = element("div", "heading");
-  heading.append(
+  const embedded = params.get("embutido") === "1";
+  const branch = params.get("unidade");
+  const heading = element("div", embedded ? "tool-links" : "heading");
+  if (!embedded) heading.append(
     element("h1", "", "Acessos do LYVRA"),
-    link("/suporte/?aba=gerenciar-acessos", "Acessos do Hub", "secondary"),
-    link("/suporte/?aba=pedidos-de-acesso&sistema=lyrva", "Consultar pedidos do LYVRA", "secondary")
+    link("/suporte/?aba=gerenciar-acessos", "Acessos do Hub", "secondary")
   );
+  heading.append(link("/suporte/?aba=pedidos-de-acesso&sistema=lyrva", "Consultar pedidos do LYVRA", "secondary"));
   container.append(heading);
 
   const feedback = element("p", "notice");
@@ -58,7 +60,11 @@ export async function showLyvraAccounts(container, params) {
     try {
       const data = await requestIntegration("lyvra", "account-list");
       if (!Array.isArray(data.units) || !Array.isArray(data.profiles)) throw new Error("O LYVRA retornou a lista incompleta.");
-      render(data.units, data.profiles);
+      const scoped = embedded && Boolean(branch);
+      const units = scoped ? data.units.filter(unit => unit.code === branch) : data.units;
+      if (scoped && units.length !== 1) throw new Error("A unidade selecionada não está disponível no LYVRA.");
+      const accounts = scoped ? data.profiles.filter(account => account.units?.includes(branch)) : data.profiles;
+      render(units, accounts, scoped);
     } catch (error) {
       content.replaceChildren();
       notice(feedback, error.message);
@@ -67,7 +73,7 @@ export async function showLyvraAccounts(container, params) {
     }
   }
 
-  function render(units, accounts) {
+  function render(units, accounts, scoped) {
     const byCode = new Map(units.map(({code, name}) => [code, name]));
     const update = section("Gerenciar acesso");
     watch = null;
@@ -87,13 +93,17 @@ export async function showLyvraAccounts(container, params) {
       const role = select(Object.entries(profiles));
       const area = select(Object.entries(areas));
       const recovery = select([...byCode]);
+      recovery.required = true;
       const inviteFields = element("div", "fields");
       const areaField = field("Rotina financeira", area);
       inviteFields.append(field("Nome", fullName), field("Perfil", role), areaField);
       const unitFields = element("fieldset", "grant-units");
       unitFields.append(element("legend", "", "Unidades liberadas"));
       const choices = units.map(unit => checkbox(unit.name, unit.code));
-      for (const {row} of choices) unitFields.append(row);
+      for (const {control, row} of choices) {
+        control.checked = scoped;
+        unitFields.append(row);
+      }
       const identity = checkbox("Confirmei a identidade da pessoa titular da conta.");
       identity.control.required = true;
       const send = element("button", "primary");
@@ -173,7 +183,8 @@ export async function showLyvraAccounts(container, params) {
       for (const account of matching) {
         const line = element("li", "access-account-row");
         line.append(element("strong", "", account.name), element("p", "hint", account.username + "@lyvrafinanceiro"));
-        const accountUnits = (account.units || []).map(unit => byCode.get(unit) || unit).join(", ");
+        const accountUnits = (account.units || []).filter(unit => !scoped || byCode.has(unit))
+          .map(unit => byCode.get(unit) || unit).join(", ");
         line.append(element("p", "hint", [profiles[account.role], accountUnits, account.active ? "Ativa" : "Inativa"].filter(Boolean).join(" · ")));
         if (watch && account.active && byCode.has(account.recoveryUnit)) {
           line.append(button("Selecionar para recuperação", () => { if (!submitBusy) watch(account); }));

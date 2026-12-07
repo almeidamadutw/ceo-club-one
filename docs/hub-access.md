@@ -16,7 +16,9 @@ Em **Chamado aprovado**, o suporte pode informar o protocolo exibido na Central,
 
 ## Primeiro acesso e perfis existentes
 
-Em **Central de Suporte → Acessos**, escolha o setor principal e marque os setores adicionais da pessoa. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Aplicativos e unidades**, marque o AVERA e o RE-HUMAN e configure separadamente o perfil e as unidades de cada um. Salve com o chamado aprovado para o login. Use o escopo **Hub · todas as unidades** quando a configuração incluir Salto e Sorocaba.
+Em **Central de Suporte → Empresas**, cadastre a empresa, seus proprietários e as unidades com seus responsáveis. Dados cadastrais e de contato ficam disponíveis somente para o suporte. O link de abertura de chamado da empresa mostra sua identificação e unidades. A Casal Odonto já aparece na seleção padrão com as unidades que usam as integrações existentes.
+
+Em **Central de Suporte → Acessos**, filtre a lista por sistema, empresa ou unidade. **Cadastrar integrante** abre o formulário em uma tela própria. Selecione a empresa, as unidades e os setores da conta do Hub. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Libere AVERA ou RE-HUMAN somente se o trabalho da pessoa exigir. A busca de perfis existentes usa as unidades conectadas e pede confirmação do cadastro correspondente. Salve com um chamado aprovado para o login e as unidades da conta.
 
 O vínculo da pessoa com a Central de Suporte é opcional. Se ela só precisa dos aplicativos do seu setor, deixe **Central de Suporte · opcional** desmarcada. O campo **Chamado aprovado** identifica a autorização do suporte para a operação.
 
@@ -49,7 +51,7 @@ Chamados de uma unidade autorizam somente as atribuições daquela unidade. A qu
 
 A página `/suporte/` do CEO Club Hub contém Chamados, Aprovações e Abrir chamado. `npm run build` gera os recursos da tela em `dist/assets`. O navegador usa `/api/central-support` na mesma origem do Hub para consultar chamados, registrar decisões, enviar mensagens e abrir comprovantes. A função valida a sessão do Hub e usa a credencial interna da fila para chamar a API de chamados existente. O backend revalida o papel e o escopo do chamado em cada requisição. Os atalhos de acesso e integração ficam no menu lateral do Hub.
 
-O formulário público usa o mesmo banco e as regras existentes de limite de envios e idempotência. Para acionar imediatamente o processador de avisos de WhatsApp após um envio público do Hub, configure `CENTRAL_SUPPORT_WHATSAPP_CRON_SECRET` no Hub com o segredo dedicado da rota de processamento. A criação do chamado registra o aviso na fila existente.
+Pedidos de acesso abrem para o CEO Club Hub. A solicitação registra a empresa e a unidade selecionada, ou todas as unidades da empresa. As permissões de cada aplicativo são definidas no cadastro do integrante após a aprovação. O formulário público usa o mesmo banco e as regras existentes de limite de envios e idempotência. Para acionar imediatamente o processador de avisos de WhatsApp após um envio público do Hub, configure `CENTRAL_SUPPORT_WHATSAPP_CRON_SECRET` no Hub com o segredo dedicado da rota de processamento. A criação do chamado registra o aviso na fila existente.
 
 Na seção **Próxima ação** do chamado, suporte pode aprovar, negar ou encaminhar um pedido recebido ou em triagem. Se o suporte encaminhar o pedido, a decisão fica com a aprovadora designada. O histórico registra a decisão e a etapa de execução continua separada.
 

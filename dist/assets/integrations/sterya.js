@@ -28,9 +28,6 @@ function input(type, attrs = {}) {
 
 function prepare(panel, params, accounts) {
   const unit = params.get("unidade") === "salto" ? "salto" : "sorocaba";
-  const changeUnit = select(units);
-  changeUnit.value = unit;
-  changeUnit.onchange = () => location.assign(areaHref(accounts, changeUnit.value));
   const ticket = input("text", {
     required: true, maxLength: 36, placeholder: "Identificador completo do chamado",
     value: uuid.test(params.get("ticket") || "") ? params.get("ticket") : ""
@@ -40,7 +37,13 @@ function prepare(panel, params, accounts) {
   feedback.hidden = true;
   feedback.setAttribute("role", "status");
   const box = section(accounts ? "Acessos do STERYA" : "Clinicorp do STERYA");
-  box.append(field("Unidade do chamado", changeUnit), reference, feedback);
+  if (!accounts || params.get("embutido") !== "1") {
+    const changeUnit = select(units);
+    changeUnit.value = unit;
+    changeUnit.onchange = () => location.assign(areaHref(accounts, changeUnit.value));
+    box.append(field("Unidade do chamado", changeUnit));
+  }
+  box.append(reference, feedback);
   panel.append(box);
   return {unit, ticket, feedback, box};
 }
@@ -70,10 +73,17 @@ function showCode(panel, value) {
 }
 
 export async function showSteryaAccounts(panel, params) {
-  const heading = element("div", "heading");
-  heading.append(element("h1", "", "Gerenciar acessos"),
-    link("/suporte/?aba=gerenciar-acessos", "Voltar aos acessos", "secondary"));
-  panel.append(heading);
+  const embedded = params.get("embutido") === "1";
+  if (embedded && !units.some(([code]) => code === params.get("unidade"))) {
+    panel.append(element("p", "hint", "Selecione uma unidade para gerenciar os acessos do STERYA."));
+    return;
+  }
+  if (!embedded) {
+    const heading = element("div", "heading");
+    heading.append(element("h1", "", "Gerenciar acessos"),
+      link("/suporte/?aba=gerenciar-acessos", "Voltar aos acessos", "secondary"));
+    panel.append(heading);
+  }
   const {unit, ticket, feedback, box} = prepare(panel, params, true);
   notice(feedback, "Carregando acessos…", true);
   try {

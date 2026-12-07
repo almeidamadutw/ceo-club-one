@@ -168,20 +168,21 @@ async function nativeSupport(options) {
 function selectSupportNav() {
   const privileged = user?.isSupport;
   const access = tab === "acessos" || tab === "gerenciar-acessos";
+  const companies = tab === "empresas";
   const integrations = tab === "integracoes";
   const operations = tab === "operacoes" || tab === "operacao-avera";
   const mentoriaOperations = operations && mentoria?.canOperateMentoria && params.get("sistema") === "mentoria";
   const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
-    access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" :
+    access && privileged ? "#menu-access" : companies && privileged ? "#menu-companies" : integrations && privileged ? "#menu-integrations" :
     operations && (privileged || mentoriaOperations) ? "#menu-operations" :
     tab === "pedidos-de-acesso" && ticketStaff() ? "#menu-access-tickets" : "#menu-tickets";
   active($(current));
-  return {privileged, access, integrations, operations, mentoriaOperations};
+  return {privileged, access, companies, integrations, operations, mentoriaOperations};
 }
 async function openSupport() {
   setTitle("Central de Suporte");
   active($("#rail-support"));
-  const {privileged, access, integrations, operations, mentoriaOperations} = selectSupportNav();
+  const {privileged, access, companies, integrations, operations, mentoriaOperations} = selectSupportNav();
   const isNew = params.get("novo") === "1";
   if (isNew && params.get("sistema") === "nezva" && params.get("tipo") === "cadastro_dentista") {
     const {showNezvaDentistRequest} = await import("./nezva-dentist-request.js");
@@ -202,7 +203,7 @@ async function openSupport() {
     const {mountMentoriaSupport} = await import("./integrations/mentoria-support.js");
     return mountMentoriaSupport(panel, params);
   }
-  if ((access || integrations || operations) && !privileged) {
+  if ((access || companies || integrations || operations) && !privileged) {
     panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."));
     if (operations && params.get("sistema") === "mentoria" && !mentoria) {
       panel.append(link(mentoriaLogin(), "Entrar com a conta da Mentoria", "primary"));
@@ -219,7 +220,13 @@ async function openSupport() {
     return showIntegrations(panel, params, true);
   }
   if (access) {
+    setTitle("Acessos");
     return showAccess(panel, params, grants.get("central"));
+  }
+  if (companies) {
+    setTitle("Empresas");
+    const {showCompanies} = await import("./hub-companies.js");
+    return showCompanies(panel);
   }
   const view = tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
   if (view === "aprovacoes" && !ticketStaff()) {
@@ -261,6 +268,7 @@ async function init() {
     if (support) {
       $("#menu-access-tickets").hidden = !ticketStaff();
       $("#menu-operations").hidden = !user.isSupport;
+      $("#menu-companies").hidden = !user.isSupport;
     }
   } else if (mentoria) {
     $("#side-name").textContent = "Conta da Mentoria";

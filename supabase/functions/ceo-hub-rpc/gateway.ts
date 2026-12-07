@@ -15,6 +15,11 @@ const rpcParameters: ReadonlyMap<string, readonly string[]> = new Map([
   ["hub_central_ticket_role", ["p_session_hash"]],
   ["hub_claim_lyvra_legacy_account", ["p_id", "p_ticket_id", "p_actor_id", "p_action", "p_username", "p_units"]],
   ["hub_create_access_ticket", ticketFields],
+  ["hub_company_admin", ["p_session_hash", "p_action", "p_input"]],
+  ["hub_company_directory", ["p_session_hash", "p_company_id"]],
+  ["hub_create_company_ticket", [
+    ...ticketFields.filter(field => field !== "p_unidade"), "p_company_id", "p_branch_id",
+  ]],
   ["hub_exchange_central_ticket_entry", ["p_code_hash", "p_local_hash"]],
   ["hub_exchange_mentoria_requester_entry", ["p_code_hash", "p_state_hash", "p_token_hash"]],
   ["hub_find_central_legacy_profiles", ["p_session_hash", "p_app", "p_unit", "p_search"]],
@@ -34,7 +39,7 @@ const authOperations = new Set([
   "rate", "credentials", "login", "logout", "session", "set-password", "authorize", "exchange",
   "introspect", "users", "create", "update-access", "issue-code",
 ]);
-const ticketCreation = new Set(["central_suporte_create", "hub_create_access_ticket"]);
+const ticketCreation = new Set(["central_suporte_create", "hub_create_access_ticket", "hub_create_company_ticket"]);
 const hashPattern = /^[a-f0-9]{64}$/;
 const rejected = {
   code: "BRIDGE_UNAVAILABLE",

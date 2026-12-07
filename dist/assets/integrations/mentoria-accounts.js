@@ -39,11 +39,13 @@ function check(form, text) {
   return input;
 }
 
-export async function showMentoriaAccounts(container, ticketId) {
-  const heading = element("div", "heading");
-  heading.append(element("h1", "", "Acessos da Mentoria"),
-    link("/suporte/?aba=gerenciar-acessos", "Acessos do Hub", "secondary"));
-  container.append(heading);
+export async function showMentoriaAccounts(container, ticketId, embedded = false) {
+  const heading = element("div", embedded ? "tool-links" : "heading");
+  if (!embedded) {
+    heading.append(element("h1", "", "Acessos da Mentoria"),
+      link("/suporte/?aba=gerenciar-acessos", "Acessos do Hub", "secondary"));
+    container.append(heading);
+  }
   if (!uuid.test(ticketId || "")) {
     const card = section("Conta da Mentoria", "Abra um pedido de acesso aprovado e em execução para gerenciar a conta vinculada.");
     card.append(link("/suporte/?aba=pedidos-de-acesso", "Abrir pedidos de acesso", "primary"));
@@ -51,6 +53,7 @@ export async function showMentoriaAccounts(container, ticketId) {
     return;
   }
   heading.append(link("/suporte/?" + new URLSearchParams({ticket: ticketId}), "Voltar ao chamado", "secondary"));
+  if (embedded) container.append(heading);
   const card = section("Chamado CC-" + ticketId.slice(0, 8).toUpperCase());
   const body = element("div", "integration-content");
   const feedback = element("p", "notice");

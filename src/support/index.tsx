@@ -13,12 +13,18 @@ export function mountCentralSupport(container: Element, params: URLSearchParams,
   const ticket = params.get("ticket");
   const system = parseSystem(params.get("sistema"));
   const category = parseCategory(params.get("categoria"));
-  const hubAccess = options.newTicket && system === "cc-one" && isAccessCategory(category);
+  const unit = params.get("unidade");
+  const companyId = params.get("empresa");
+  const branchId = params.get("unidadeId");
+  const hubAccess = options.newTicket && isAccessCategory(category);
   const username = hubAccess ? params.get("usuario") ?? "" : "";
   const reference = hubAccess ? params.get("referencia") ?? "" : "";
   createRoot(container).render(<CentralSupport
     initialSystem={system}
-    initialUnit={parseUnit(params.get("unidade"))}
+    initialUnit={parseUnit(unit)}
+    initialCompanyId={isTicketId(companyId) ? companyId : undefined}
+    initialBranchId={isTicketId(branchId) ? branchId : undefined}
+    initialAccessAllUnits={!isTicketId(branchId) && (params.get("abrangencia") === "todas" || (unit === "mentoria" && system === "cc-one"))}
     initialCategory={category}
     initialTicket={isTicketId(ticket) ? ticket : undefined}
     initialOpen={options.newTicket === true}

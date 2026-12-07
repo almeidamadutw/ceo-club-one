@@ -1,0 +1,22 @@
+.company-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; }
+.company-status { margin-bottom:1rem; }
+.company-body { width:min(100%,70rem); }
+.company-list { display:grid; gap:.85rem; list-style:none; margin:0; padding:0; }
+.company-card { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+.company-about { display:grid; gap:.35rem; min-width:0; overflow-wrap:anywhere; }
+.company-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; }
+.company-form-fields { display:grid; gap:1rem; min-width:0; margin:0; padding:0; border:0; }
+.company-subheading { margin-top:.55rem; font-size:1rem; }
+.company-section-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding-top:1.2rem; border-top:1px solid var(--line); }
+.company-section-heading h3 { font-size:1.05rem; }
+.company-records { display:grid; gap:.7rem; }
+.company-records:empty { display:none; }
+.company-record { display:block; min-width:0; padding:.9rem 1rem; border:1px solid var(--line); border-radius:.5rem; }
+.company-record > summary { padding:.3rem 0; overflow-wrap:anywhere; }
+.company-record > .company-fields { margin-top:.75rem; }
+.company-record > .text-btn { margin-top:.45rem; }
+.company-owners > .company-record:only-child > .text-btn { display:none; }
+.company-form h2:focus,.company-heading h1:focus,.company-form .notice:focus { outline:none; }
+@media(max-width:62rem) {
+  .company-card { grid-template-columns:minmax(0,1fr); }
+}

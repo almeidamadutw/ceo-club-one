@@ -43,11 +43,28 @@ const splitUnits = value => [...new Set(value.split(",").map(unit=>unit.trim()).
 const commonUnits = {sorocaba:"Sorocaba",salto:"Salto",mentoria:"Mentoria",outra:"Outra unidade"};
 const fixedUnits = {central:["salto","sorocaba","mentoria","outra"],mentoria:["mentoria"]};
 const directoryApps = new Set(["avera","nezva","lyvra","sterya","re-human"]);
+const nativeManagers = new Set(["lyvra","mentoria","sterya"]);
+const supportedUnit = value => value === "salto" || value === "sorocaba";
+const personName = value => value.normalize("NFD").replace(/\p{M}/gu,"").trim().replace(/\s+/gu," ").toLocaleLowerCase("pt-BR");
+const nativeUnit = (app,value) => app === "avera" || app === "nezva" ? "casal-odonto-" + value : value;
+const mappedUnits = (app,branches) => branches.flatMap(branch => [
+  ...(app === "sterya" ? [] : [nativeUnit(app,branch.legacyUnit)]),
+  ...(branch.appUnits?.[app] || [])
+]);
 function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
 
-function steryaCatalog(tenant, lab, units, render) {
+function eligibleProfile(profile, app, name, branches) {
+  if (!uuid.test(profile?.subject || "") || typeof profile.name !== "string" || personName(profile.name) !== personName(name) ||
+      !applications[app].roles.includes(profile.role) || !Array.isArray(profile.units) || !profile.units.length ||
+      !profile.units.every(unit => typeof unit === "string" && unit.trim())) return false;
+  if (fixedUnits[app]) return profile.units.every(unit => fixedUnits[app].includes(unit));
+  const allowed = new Set(mappedUnits(app,branches));
+  return profile.units.every(unit => allowed.has(unit.toLowerCase()));
+}
+
+function steryaCatalog(tenant, lab, units, render, scope) {
   const makeChoices = (placeholder, options = []) =>
     [option(placeholder, ""), ...options.map(({name, id}) => option(name, id))];
   const clinic = select("clinica-cpe", [["", "Selecione"]]);
@@ -59,8 +76,14 @@ function steryaCatalog(tenant, lab, units, render) {
 
   let clinics;
   let loading = false;
+  const allowedClinics = () => (clinics || []).flatMap(item => {
+    const {tenantId,unitIds} = scope();
+    if (item.id !== tenantId) return [];
+    const eligible = item.units.filter(unit => unitIds.includes(unit.id));
+    return eligible.length ? [{...item,units:eligible}] : [];
+  });
   clinic.onchange = () => {
-    const selected = clinics.find(item => item.id === clinic.value);
+    const selected = allowedClinics().find(item => item.id === clinic.value);
     tenant.value = selected?.id || "";
     units.value = (selected?.units || []).map(unit => unit.id).join(", ");
     lab.value = "";
@@ -68,35 +91,36 @@ function steryaCatalog(tenant, lab, units, render) {
   };
   laboratory.onchange = () => { lab.value = laboratory.value; };
 
-  function update(active, needsLab) {
+  function update(active, needsLab, preserve) {
     if (active && clinics === undefined && !loading) {
       loading = true;
       api("sterya-access-options").then(result => {
         clinics = result.clinics || [];
       }).catch(() => { clinics = []; }).finally(render);
     }
-    const selected = clinics?.find(item => item.id === tenant.value);
-    const guided = active && Boolean(clinics?.length) && (!tenant.value || Boolean(selected)) &&
+    const allowed = allowedClinics();
+    const selected = allowed.find(item => item.id === tenant.value);
+    const guided = active && allowed.length > 0 && (!tenant.value || Boolean(selected)) &&
       (!needsLab || !lab.value || selected?.labs.some(item => item.id === lab.value));
     const displayLab = guided && needsLab;
     clinicField.hidden = clinic.disabled = !guided;
     labField.hidden = laboratory.disabled = !displayLab;
     unitNames.hidden = !(guided && selected);
     if (guided) {
-      clinic.replaceChildren(...makeChoices("Selecione", clinics));
+      clinic.replaceChildren(...makeChoices("Selecione", allowed));
       clinic.value = tenant.value;
       laboratory.replaceChildren(...makeChoices("Selecione", selected?.labs));
       laboratory.value = lab.value;
       laboratory.setCustomValidity(displayLab && selected && !selected.labs.length ? "A clínica ainda não tem laboratórios ativos." : "");
       unitNames.textContent = selected ? "Unidades da clínica: " + selected.units.map(unit => unit.name).join(", ") : "";
-      if (selected && !units.value) units.value = selected.units.map(unit => unit.id).join(", ");
+      if (selected && (!preserve || !units.value)) units.value = selected.units.map(unit => unit.id).join(", ");
     }
     return guided;
   }
   return {fields: [clinicField, labField, unitNames], update};
 }
 
-function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentral) {
+function makePicker(onSelected, onUnavailable, usesDirectory, lookupScope) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label","Selecionar perfil do sistema");
   const title = element("h2","","Selecionar perfil");
@@ -105,7 +129,7 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
   header.append(title,close);
   const form = element("form","form-stack");
   const units = select("unidade",[]);
-  const search = input("busca",{type:"search",required:true,minLength:2,maxLength:80,placeholder:"Nome do colaborador"});
+  const search = input("busca",{type:"search",readOnly:true,placeholder:"Nome do colaborador"});
   const controls = element("div","fields");
   const submit = button("Buscar");
   submit.type = "submit";
@@ -114,12 +138,7 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
   status.setAttribute("role","status");
   const results = element("div","profile-results");
   form.append(controls,submit,status,results);
-  const frame = document.createElement("iframe");
-  frame.title = "Perfis cadastrados na Central";
-  frame.referrerPolicy = "no-referrer";
-  const skip = button("Continuar sem perfil da Central");
-  skip.onclick = () => {dialog.close(); skipCentral();};
-  dialog.append(header,form,frame,skip);
+  dialog.append(header,form);
   let selectedApp = "";
   let sequence = 0;
 
@@ -134,34 +153,32 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
   dialog.addEventListener("close",() => {
     selectedApp = "";
     clearResults();
-    frame.src = "about:blank";
   });
   form.onsubmit = async event => {
     event.preventDefault();
     if (!usesDirectory(selectedApp) || submit.disabled) return;
     clearResults();
     const query = search.value.trim();
-    if (query.length < 2) {status.textContent = "Digite ao menos duas letras do nome."; return;}
+    const scope = lookupScope();
+    const branch = scope.branches.find(item => item.id === units.value);
+    if (!branch || query.length < 2) {status.textContent = "Informe o nome completo e a unidade do integrante."; return;}
     const request = sequence;
     const id = selectedApp;
     submit.disabled = true;
     status.textContent = "Buscando perfis…";
     try {
-      const data = await api("profiles",{app:id,search:query,unit:units.value});
+      const data = await api("profiles",{app:id,search:query.slice(0,80),companyId:scope.companyId,branchId:branch.id,
+        unit:fixedUnits[id] ? "mentoria" : branch.legacyUnit});
       if (request !== sequence || !dialog.open) return;
-      const profiles = data.profiles.filter(profile =>
-        uuid.test(profile?.subject || "") && typeof profile.name === "string" && applications[id].roles.includes(profile.role) &&
-        Array.isArray(profile.units) && profile.units.length && profile.units.every(unit => typeof unit === "string" && unit.trim())
-      ).sort((a,b)=>alphabetical(a.name,b.name)||alphabetical(a.subject,b.subject));
-      status.textContent = profiles.length ? "Confira o perfil e as unidades antes de selecionar." : "Nenhum perfil encontrado para esse nome e unidade.";
+      const profiles = [...new Map(data.profiles.filter(profile => eligibleProfile(profile,id,query,scope.branches))
+        .map(profile => [profile.subject,profile])).values()];
+      status.textContent = profiles.length ? "Confira o perfil e as unidades antes de selecionar." : "Nenhum perfil com este nome completo e com acesso às unidades selecionadas.";
       for (const profile of profiles) {
-        const item = button("","profile-choice");
+        const item = button("Vincular perfil","profile-choice");
         item.append(element("strong","",profile.name),element("span","hint",(roleNames[profile.role] || profile.role)+" · "+profile.units.map(unitLabel).join(", ")));
-        const indistinguishable = profiles.some(other => other !== profile && alphabetical(other.name,profile.name) === 0 &&
-          other.role === profile.role && [...other.units].sort().join(",") === [...profile.units].sort().join(","));
-        if (indistinguishable) {
+        if (profiles.length > 1) {
           item.disabled = true;
-          item.append(element("small","hint","Dois cadastros têm esse nome, perfil e unidades. Confira a identificação no aplicativo antes de vincular."));
+          item.append(element("small","hint","Mais de um cadastro tem este nome. Confira a identidade no aplicativo antes de vincular."));
         }
         item.onclick = () => {onSelected(id,profile);dialog.close();};
         results.append(item);
@@ -178,69 +195,40 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
       if (request === sequence) submit.disabled = false;
     }
   };
-  window.addEventListener("message", event => {
-    if (!dialog.open || usesDirectory(selectedApp) || event.source !== frame.contentWindow || event.origin !== central?.origin) return;
-    const value = event.data;
-    if (value?.type !== "ceoclubhub:profile" || value.app !== selectedApp || !uuid.test(value.subject || "")) return;
-    if (typeof value.name !== "string" || !applications[selectedApp]?.roles.includes(value.role)) return;
-    onSelected(selectedApp,{subject:value.subject, name:value.name.slice(0,120), role:value.role, units:fixedUnits[selectedApp]});
-    dialog.close();
-  });
-  return {dialog,available:id=>usesDirectory(id)||Boolean(!directoryApps.has(id)&&central?.ready&&central.origin),open(id,initialUnit,initialName) {
+  return {dialog,available:usesDirectory,open(id,initialName) {
     selectedApp = id;
-    const isDirectory = usesDirectory(id);
-    skip.hidden = id !== "central";
     title.textContent = "Perfil · " + applications[id].name;
-    frame.hidden = isDirectory;
-    form.hidden = !isDirectory;
     clearResults();
-    if (isDirectory) {
-      search.value = (initialName || "").trim().slice(0,80);
-      const allowedUnits = fixedUnits[id] ? ["mentoria"] : ["salto","sorocaba"];
-      units.replaceChildren(...allowedUnits.map(unit => option(commonUnits[unit],unit)));
-      const current = (initialUnit || "").replace(/^casal-odonto-/,"");
-      units.value = allowedUnits.includes(current) ? current : allowedUnits[0];
-    } else {
-      const query = new URLSearchParams({action:"launch",app:"central",view:"gerenciar-acessos",sistema:id==="central"?"cc-one":"mentoria",unidade:"mentoria"});
-      frame.src = "/api/hub?" + query;
-    }
+    search.value = initialName.trim();
+    const {branches} = lookupScope();
+    units.replaceChildren(...branches.map(branch => option(branch.name,branch.id)));
     dialog.showModal();
-    if (isDirectory) search.focus();
+    submit.focus();
   }};
 }
 
-export async function showAccess(parent, params, central) {
-  if (params.get("sistema") === "lyvra") {
-    const {showLyvraAccounts} = await import("./integrations/lyvra-access.js");
-    return showLyvraAccounts(parent, params);
-  }
-  if (params.get("sistema") === "sterya") {
-    const {showSteryaAccounts} = await import("./integrations/sterya.js");
-    return showSteryaAccounts(parent, params);
-  }
-  if (params.get("sistema") === "mentoria") {
-    const { showMentoriaAccounts } = await import("./integrations/mentoria-accounts.js");
-    return showMentoriaAccounts(parent, params.get("ticket"));
-  }
-  const layout = element("section","admin-layout");
+export async function showAccess(parent, params) {
+  const layout = element("section","admin-layout access-workspace");
   const title = element("div","heading");
-  title.append(element("h1","","Acessos do Hub"));
+  const nav = element("nav","tool-links");
+  nav.setAttribute("aria-label","Acessos do Hub");
+  const openCreate = button("Cadastrar integrante","secondary");
+  const openRoster = button("Acessos cadastrados","secondary");
+  nav.append(openCreate,openRoster);
+  title.append(element("h1","","Acessos do Hub"),nav);
   const status = element("p","notice");
   status.setAttribute("role","status");
   status.hidden = true;
   parent.append(title,status,layout);
-  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=mentoria", "Acessos da Mentoria", "secondary"));
-  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=lyvra", "Acessos do LYVRA", "secondary"));
-  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=sterya", "Acessos do STERYA", "secondary"));
 
   const form = element("form","admin-box");
   const formTitle = element("h2","","Cadastrar integrante");
   formTitle.tabIndex = -1;
   const formIntro = element("p","hint","");
-  const newAccount = button("Novo acesso","text-btn");
-  newAccount.hidden = true;
+  const backToRoster = button("Voltar aos acessos cadastrados","text-btn");
+  backToRoster.hidden = true;
   const formHeader = element("div","access-card-header");
-  formHeader.append(formTitle,formIntro,newAccount);
+  formHeader.append(formTitle,formIntro,backToRoster);
   const username = input("username",{required:true,placeholder:"nome.sobrenome",maxLength:64,autocapitalize:"none",spellcheck:false});
   const usernameControl = element("span","hub-username");
   const usernameSuffix = element("span","","@ceoclubhub");
@@ -254,7 +242,45 @@ export async function showAccess(parent, params, central) {
   const sector = select("sector",[["","Escolha o setor"],...sectorsInOrder.map(s=>[s,s])]);
   sector.required = true;
   const fields = element("div","access-account-fields");
-  fields.append(label("Nome completo",displayName),label("Usuário de entrada",usernameControl),usernameHint,label("Setor principal",sector));
+  const identityFields = element("div","fields");
+  const usernameField = element("div","access-account-fields");
+  usernameField.append(label("Usuário de entrada",usernameControl),usernameHint);
+  identityFields.append(label("Nome completo",displayName),usernameField);
+  const company = select("companyId",[["","Selecione a empresa"]]);
+  const branchGroup = element("fieldset","additional-sectors");
+  branchGroup.append(element("legend","","Unidades do integrante"));
+  const branchChoices = element("div","unit-options");
+  branchGroup.append(branchChoices);
+  const companyFields = element("div","fields");
+  companyFields.append(label("Empresa",company),branchGroup);
+  fields.append(identityFields,companyFields,label("Setor principal",sector));
+  let companies = [];
+  const selectedCompany = () => companies.find(item => item.id === company.value);
+  const selectedBranches = () => {
+    const ids = new Set([...branchChoices.querySelectorAll("input:checked")].map(control => control.value));
+    return (selectedCompany()?.units || []).filter(branch => ids.has(branch.id));
+  };
+  const lookupScope = () => ({
+    companyId:company.value,
+    branches:selectedBranches().filter(branch => supportedUnit(branch.legacyUnit))
+  });
+  const steryaScope = () => ({
+    tenantId:selectedCompany()?.appTenants?.sterya,
+    unitIds:mappedUnits("sterya",lookupScope().branches)
+  });
+  function setBranches(ids = []) {
+    const units = selectedCompany()?.units || [];
+    branchChoices.replaceChildren();
+    if (!units.length) {
+      branchChoices.append(element("p","hint",company.value ? "Cadastre uma unidade em Empresas antes de continuar." : "Selecione uma empresa para ver suas unidades."));
+    }
+    for (const branch of units) {
+      const [field, control] = check(branch.name,ids.includes(branch.id));
+      control.name = "branchIds";
+      control.value = branch.id;
+      branchChoices.append(field);
+    }
+  }
   const additional = element("fieldset","additional-sectors");
   additional.append(element("legend","","Setores adicionais"));
   const choices = element("div","unit-options");
@@ -273,26 +299,38 @@ export async function showAccess(parent, params, central) {
   let previousPrimary = "";
   const [enabledField,enabled] = check("Conta habilitada",true);
   const grants = element("div");
+  const suggestions = element("section","access-suggestions");
+  suggestions.hidden = true;
+  suggestions.setAttribute("aria-label","Perfis existentes");
+  suggestions.setAttribute("aria-live","polite");
+  const permissions = element("details","access-applications");
+  permissions.append(element("summary","","Permissões por aplicativo · opcionais"));
   const centralOptions = element("details");
   const centralSummary = element("summary");
   centralOptions.append(centralSummary,element("p","hint","Vincule um perfil à Central se a pessoa precisar acompanhar ou atender chamados. Os aplicativos podem ser liberados separadamente."));
   const rows = new Map();
   let directories = {};
-  const usesDirectory = id => directories[id] ?? directoryApps.has(id);
-  const picker = makePicker((app,value) => {
+  const usesDirectory = id => lookupScope().branches.length > 0 && (directories[id] ?? directoryApps.has(id));
+  function selectProfile(app,value) {
     const row = rows.get(app);
     if (!row) return;
+    permissions.open = true;
+    if (app === "central") centralOptions.open = true;
+    row.toggle.checked = true;
+    row.mode.value = "existing";
     Object.assign(row.selection,{subject:value.subject,name:value.name,role:value.role,units:[...new Set(value.units)]});
     row.searchFailed = false;
     if (applications[app].roles.includes(value.role)) row.role.value = value.role;
     row.units.value = row.selection.units.join(", ");
     row.syncChecks();
     row.update();
-  },app => {
+    updateTicketHelp();
+  }
+  const picker = makePicker(selectProfile,app => {
     const row = rows.get(app);
     row.searchFailed = true;
     row.update();
-  },central,usesDirectory,skipCentral);
+  },usesDirectory,lookupScope);
   function skipCentral() {
     const row = rows.get("central");
     row.toggle.checked = false;
@@ -302,7 +340,8 @@ export async function showAccess(parent, params, central) {
   }
   parent.append(picker.dialog);
   const grantHeading = element("div");
-  grantHeading.append(element("h2","","Aplicativos e unidades"),element("p","hint","Você pode criar a conta agora e vincular os aplicativos depois."));
+  const availableHelp = element("p","hint");
+  grantHeading.append(element("p","hint","O integrante pode ter apenas a conta do Hub. Se precisar liberar um aplicativo, selecione o perfil e as unidades."),availableHelp);
   for (const id of Object.keys(applications).sort((a,b)=>alphabetical(applications[a].name,applications[b].name))) {
     const app = applications[id];
     const wrapper = element("div","grant");
@@ -322,9 +361,10 @@ export async function showAccess(parent, params, central) {
       units.readOnly = true;
       units.value = defaultUnits.join(", ");
       unitOptions.append(element("p","hint",id === "central" ? "A Central atende todas as unidades. Solicitantes consultam apenas seus próprios chamados." : "Este perfil pertence à unidade Mentoria."));
-    } else if (id === "re-human" || id === "avera" || id === "nezva") {
+    } else if (id === "re-human" || id === "avera" || id === "nezva" || id === "lyvra") {
+      units.readOnly = true;
       for (const city of ["salto","sorocaba"]) {
-        const unit = id === "re-human" ? city : "casal-odonto-" + city;
+        const unit = nativeUnit(id,city);
         const [field,box] = check(commonUnits[city]);
         box.onchange = () => {units.value = [...unitChecks].filter(([,box]) => box.checked).map(([unit])=>unit).join(", "); validateUnits();};
         unitChecks.set(unit,box);
@@ -336,9 +376,16 @@ export async function showAccess(parent, params, central) {
       for (const [unit,box] of unitChecks) box.checked = assigned.includes(unit);
     }
     const validateUnits = () => {
-      const count = splitUnits(units.value).length;
+      const assigned = splitUnits(units.value);
       const onlyOne = mode.value === "new" && ((id === "re-human" && role.value === "colaborador") || (id === "avera" && role.value === "member"));
-      units.setCustomValidity(onlyOne && count !== 1 ? "Selecione uma única unidade para este perfil." : "");
+      const outside = !mode.dataset.saved && mode.value === "new" && unitChecks.size &&
+        !assigned.every(unit => lookupScope().branches.some(branch => nativeUnit(id,branch.legacyUnit) === unit));
+      const cpeOutside = id === "sterya" && !mode.dataset.saved && mode.value === "new" &&
+        !assigned.every(unit => steryaScope().unitIds.includes(unit));
+      const message = outside || cpeOutside ? "Selecione apenas as unidades cadastradas para este integrante."
+        : onlyOne && assigned.length !== 1 ? "Selecione uma única unidade para este perfil." : "";
+      units.setCustomValidity(message);
+      return message;
     };
     units.oninput = () => {syncChecks(); validateUnits();};
     const picked = element("p","hint");
@@ -349,7 +396,7 @@ export async function showAccess(parent, params, central) {
     const later = button(id === "central" ? "Continuar sem perfil da Central" : "Vincular este aplicativo depois");
     const guidance = element("p","hint");
     guidance.setAttribute("aria-live","polite");
-    pick.onclick = () => picker.open(id,splitUnits(units.value)[0],selection.name || displayName.value);
+    pick.onclick = () => picker.open(id,displayName.value);
     later.onclick = () => {
       if (id === "central") return skipCentral();
       toggle.checked = false;
@@ -366,7 +413,7 @@ export async function showAccess(parent, params, central) {
     const labField = label("Laboratório vinculado",lab);
     area.required = true;
     if (id === "lyvra") extraFields.append(areaField);
-    const cpe = id === "sterya" ? steryaCatalog(tenant, lab, units, () => update()) : null;
+    const cpe = id === "sterya" ? steryaCatalog(tenant, lab, units, () => update(), steryaScope) : null;
     if (cpe) extraFields.append(...cpe.fields,tenantField,labField);
     details.append(existingFields,grantFields,unitOptions,extraFields);
     const update = () => {
@@ -384,12 +431,12 @@ export async function showAccess(parent, params, central) {
       const failed = rows.get(id)?.searchFailed;
       const savedIdentity = Boolean(mode.dataset.saved && selection.subject);
       pick.hidden = !configured || savedIdentity;
-      pick.disabled = !linked || isNew || pick.hidden;
+      pick.disabled = !linked || isNew || pick.hidden || displayName.value.trim().length < 2;
       picked.textContent = selection.name ? "Perfil selecionado · " + selection.name : selection.subject ? "Perfil já vinculado a esta conta." : "";
       picked.hidden = !picked.textContent;
       guidance.textContent = !configured || failed
         ? "Busca por nome indisponível para este aplicativo. " + (selection.subject ? "O vínculo atual está preservado." : "Você pode vincular esse aplicativo depois. Use “Novo perfil neste aplicativo” somente para quem ainda não tem cadastro.")
-        : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Busque a pessoa pelo nome e confira as unidades antes de vincular.";
+        : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Confira a correspondência pelo nome completo antes de vincular.";
       guidance.hidden = !guidance.textContent;
       later.hidden = Boolean(selection.subject) || (id !== "central" && configured && !failed);
       later.disabled = !linked || isNew || later.hidden;
@@ -397,7 +444,11 @@ export async function showAccess(parent, params, central) {
       grantFields.hidden = unitOptions.hidden = !showScope;
       const lockScope = !linked || !showScope || (!isNew && Boolean(selection.name));
       role.disabled = units.disabled = lockScope;
-      unitChecks.forEach(box => {box.disabled = lockScope;});
+      const mapped = new Set(lookupScope().branches.map(branch => nativeUnit(id,branch.legacyUnit)));
+      unitChecks.forEach((box,unit) => {
+        box.disabled = lockScope || (!mode.dataset.saved && !mapped.has(unit));
+        box.parentElement.hidden = !mode.dataset.saved && !mapped.has(unit);
+      });
       for (const opt of role.options) {
         opt.disabled = isNew && ((id === "central" && opt.value !== "" && opt.value !== "requester") || (id === "mentoria" && opt.value === "suporte"));
       }
@@ -406,13 +457,14 @@ export async function showAccess(parent, params, central) {
       const showArea = linked && isNew && id === "lyvra" && role.value === "membro";
       const showTenant = linked && isNew && id === "sterya";
       const showLab = showTenant && role.value === "laboratorio";
-      const guided = cpe?.update(showTenant, showLab);
+      const preserve = Boolean(mode.dataset.saved);
+      const guided = cpe?.update(showTenant, showLab, preserve);
       areaField.hidden = area.disabled = !showArea;
-      tenantField.hidden = tenant.disabled = !showTenant || guided;
-      labField.hidden = lab.disabled = !showLab || guided;
+      tenantField.hidden = tenant.disabled = !showTenant || guided || !preserve;
+      labField.hidden = lab.disabled = !showLab || guided || !preserve;
       if (cpe) {
-        units.parentElement.hidden = Boolean(guided);
-        units.disabled = units.disabled || guided;
+        units.parentElement.hidden = Boolean(guided) || (isNew && !preserve);
+        units.disabled = units.disabled || guided || (isNew && !preserve);
       }
       extraFields.hidden = !showArea && !showTenant;
       validateUnits();
@@ -429,8 +481,11 @@ export async function showAccess(parent, params, central) {
     update();
     wrapper.append(toggleLabel,details);
     (id === "central" ? centralOptions : grants).append(wrapper);
-    rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,mode,area,tenant,lab,searchFailed:false});
+    rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,validateUnits,mode,area,tenant,lab,searchFailed:false});
   }
+  const appAllowed = (sectors,id,row) => sectorsAllow(sectors,id) &&
+    (Boolean(row.mode.dataset.saved) || (id === "sterya"
+      ? Boolean(steryaScope().tenantId && steryaScope().unitIds.length) : lookupScope().branches.length > 0));
   const applySectors = () => {
     additional.hidden = !sector.value;
     centralOptions.hidden = !sector.value;
@@ -440,19 +495,86 @@ export async function showAccess(parent, params, central) {
     }
     const selected = selectedSectors();
     for (const [id,row] of rows) {
-      const allowed = sectorsAllow(selected,id);
+      const allowed = appAllowed(selected,id,row);
       row.wrapper.hidden = !allowed;
       row.update();
     }
+    availableHelp.textContent = !lookupScope().branches.length
+      ? "As unidades selecionadas ainda não estão vinculadas aos aplicativos. Você pode criar o acesso ao Hub."
+      : "";
   };
-  choices.addEventListener("change",applySectors);
+  choices.addEventListener("change",() => {applySectors(); queueProfileMatches();});
   sector.addEventListener("change",() => {
     const promoted = sectorChecks.get(sector.value)?.control;
     if (promoted?.checked && previousPrimary) sectorChecks.get(previousPrimary).control.checked = true;
     if (promoted) promoted.checked = false;
     previousPrimary = sector.value;
     applySectors();
+    queueProfileMatches();
   });
+  permissions.append(grantHeading,grants,centralOptions);
+  let matchTimer;
+  let matchSequence = 0;
+  function queueProfileMatches() {
+    window.clearTimeout(matchTimer);
+    const sequence = ++matchSequence;
+    suggestions.hidden = true;
+    suggestions.replaceChildren();
+    const fullName = displayName.value.trim();
+    const scope = lookupScope();
+    if (formMode !== "create" || !fullName.includes(" ") || !scope.branches.length) return;
+    const sectors = selectedSectors();
+    const apps = [...directoryApps].filter(app => appAllowed(sectors,app,rows.get(app)) && directories[app]);
+    if (!apps.length) return;
+    matchTimer = window.setTimeout(async () => {
+      const matches = await Promise.all(apps.map(async app => {
+        const results = await Promise.allSettled(scope.branches.map(branch => api("profiles",{
+          app, search:fullName.slice(0,80), companyId:scope.companyId, branchId:branch.id, unit:branch.legacyUnit
+        })));
+        if (results.some(result => result.status === "rejected")) return {app, profiles:[]};
+        const profiles = results.flatMap(result => result.value.profiles).filter(profile => eligibleProfile(profile,app,fullName,scope.branches));
+        return {app,profiles:[...new Map(profiles.map(profile => [profile.subject,profile])).values()]};
+      }));
+      if (sequence !== matchSequence) return;
+      const found = matches.filter(({profiles}) => profiles.length);
+      if (!found.length) return;
+      suggestions.append(element("h3","","Possíveis perfis existentes"));
+      for (const {app,profiles} of found) {
+        if (profiles.length !== 1) {
+          suggestions.append(element("p","hint","Há mais de um perfil com este nome no " + applications[app].name + ". Confira a identidade antes de vincular."));
+          continue;
+        }
+        const [profile] = profiles;
+        const item = element("div","access-profile-match");
+        item.append(element("p","",applications[app].name + " · " + (roleNames[profile.role] || profile.role) + " · " + profile.units.map(unitLabel).join(", ")));
+        const confirm = button("Vincular no " + applications[app].name);
+        confirm.onclick = () => {
+          if (sequence !== matchSequence) return;
+          selectProfile(app,profile);
+          confirm.disabled = true;
+          confirm.textContent = "Vínculo selecionado";
+        };
+        item.append(confirm);
+        suggestions.append(item);
+      }
+      suggestions.hidden = false;
+    },400);
+  }
+  function discardUnverifiedLinks() {
+    const scope = lookupScope();
+    for (const [id,row] of rows) {
+      if (row.mode.dataset.saved || !row.selection.subject || eligibleProfile(row.selection,id,displayName.value,scope.branches)) continue;
+      Object.assign(row.selection,{subject:"",name:"",role:"",units:[]});
+      row.toggle.checked = false;
+      row.units.value = (fixedUnits[id] || []).join(", ");
+      row.syncChecks();
+    }
+    applySectors();
+    queueProfileMatches();
+  }
+  displayName.addEventListener("input",discardUnverifiedLinks);
+  company.addEventListener("change",() => {setBranches(); discardUnverifiedLinks();});
+  branchChoices.addEventListener("change",discardUnverifiedLinks);
   const approvedTicket = input("ticketId",{required:true,placeholder:"CC-A1B2C3D4",spellcheck:false,autocapitalize:"characters"});
   approvedTicket.value = normalizeTicket(params.get("ticket"));
   const validateTicket = () => {
@@ -480,40 +602,69 @@ export async function showAccess(parent, params, central) {
   result.hidden = true;
   result.setAttribute("role","status");
   const settings = element("fieldset","access-account-fields access-settings");
-  settings.append(fields,additional,enabledField,grantHeading,grants,centralOptions);
+  settings.append(fields,additional,enabledField,suggestions,permissions);
   form.append(formHeader,settings,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,save,result);
   const roster = element("section","access-roster");
   const rosterTitle = element("h2","","Acessos cadastrados");
   rosterTitle.id = "access-roster-title";
+  rosterTitle.tabIndex = -1;
   roster.setAttribute("aria-labelledby",rosterTitle.id);
   const rosterHeader = element("div","access-card-header");
   rosterHeader.append(rosterTitle,element("p","hint","Gerencie os acessos e emita códigos de recuperação. As senhas ficam ocultas."));
+  const filters = element("div","fields access-filters");
+  const systemFilter = select("systemFilter",[["","Todos os sistemas"],["cc-one","CEO Club Hub"],
+    ...Object.entries(applications).filter(([id]) => id !== "central").map(([id, app]) => [id,app.name])]);
+  systemFilter.value = Array.from(systemFilter.options).some(item => item.value === params.get("sistema")) ? params.get("sistema") : "";
+  const companyFilter = select("companyFilter",[["","Todas as empresas"]]);
+  const branchFilter = select("branchFilter",[["","Todas as unidades"]]);
+  filters.append(label("Sistema",systemFilter),label("Empresa",companyFilter),label("Unidade",branchFilter));
+  const nativePanel = element("div","access-native-manager");
+  nativePanel.hidden = true;
   const columns = element("div","access-roster-columns");
   columns.setAttribute("aria-hidden","true");
   columns.append(element("span","","Pessoa"),element("span","","Função e permissões"),element("span","","Conta"));
   const accountList = element("ul","access-account-list");
   const emptyList = element("p","empty access-empty","Carregando contas…");
-  roster.append(rosterHeader,columns,accountList,emptyList);
+  roster.append(rosterHeader,filters,columns,accountList,emptyList,nativePanel);
   layout.append(form,roster);
   let users = new Map();
   let activeUsername = "";
   let formMode = "create";
+  const directForm = (params.get("modo") === "cadastro" || params.get("ticket") || params.get("usuario")) && !nativeManagers.has(systemFilter.value);
+  let view = params.get("modo") !== "lista" && directForm ? "form" : "list";
   let busy = false;
 
   function ticketContext(requested, previous) {
     const account = users.get(activeUsername);
     const sectors = selectedSectors();
-    const selection = requested ?? [...rows].filter(([id,row]) => sectorsAllow(sectors,id) && row.toggle.checked)
+    const selection = requested ?? [...rows].filter(([id,row]) => appAllowed(sectors,id,row) && row.toggle.checked)
       .map(([app,row]) => ({app,units:splitUnits(row.units.value)}));
-    const scope = accessTicketScope([...(account?.grants || []), ...(formMode === "code" ? [] : selection)]);
+    const companyId = company.value || account?.companyId;
+    const branchIds = [...new Set([
+      ...(company.value ? selectedBranches().map(branch => branch.id) : []),
+      ...(account?.companyId === companyId ? account?.branchIds || [] : [])
+    ])];
+    const allGrants = [...(account?.grants || []), ...(formMode === "code" ? [] : selection)];
+    const scope = accessTicketScope(allGrants);
+    const companyWide = allGrants.some(grant => grant.app === "mentoria" || (grant.app === "central" && grant.role === "support"));
     return {mode:formMode, activated:account?.activated, enabled:enabled.checked,
-      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous};
+      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous, companyId, branchIds, companyWide};
+  }
+
+  function ticketScopeName(context) {
+    const company = companies.find(item => item.id === context.companyId);
+    if (company) {
+      const branch = company.units.find(item => !context.companyWide && context.branchIds.length === 1 && item.id === context.branchIds[0]);
+      return branch ? company.name + " · " + branch.name
+        : context.companyWide || context.branchIds.length > 1 ? company.name + " · todas as unidades" : company.name;
+    }
+    return context.scope === "mentoria" ? "Hub · todas as unidades" : context.scope ? unitLabel(context.scope) : "";
   }
 
   function updateTicketHelp() {
     const context = ticketContext();
-    scopeHelp.textContent = context.scope === "mentoria" ? "Para este acesso, selecione “Hub · todas as unidades” no chamado. "
-      : context.scope ? "Unidade do chamado: " + unitLabel(context.scope) + ". " : "";
+    const description = ticketScopeName(context);
+    scopeHelp.textContent = description ? "Abrangência do chamado: " + description + ". " : "";
     newTicket.href = accessTicketHref(context);
   }
   form.addEventListener("input", updateTicketHelp);
@@ -525,14 +676,107 @@ export async function showAccess(parent, params, central) {
     activeUsername = target;
     formMode = mode;
     loadAccount();
+    showView("form");
     formTitle.focus();
   }
-  newAccount.onclick = () => openForm("","create");
+  function showView(next) {
+    view = next;
+    form.hidden = view !== "form";
+    roster.hidden = view !== "list";
+    const creating = view === "form" && formMode === "create";
+    const listing = view === "list";
+    openCreate.className = "primary";
+    openRoster.hidden = listing;
+    openCreate.setAttribute("aria-pressed",String(creating));
+    openRoster.setAttribute("aria-pressed",String(listing));
+  }
+  openCreate.onclick = () => {
+    if (busy) return;
+    if (formMode !== "create") openForm("","create");
+    else {showView("form"); formTitle.focus();}
+  };
+  openRoster.onclick = backToRoster.onclick = () => {
+    if (busy) return;
+    showView("list");
+    renderRoster();
+    rosterTitle.focus();
+  };
+
+  const pilot = () => companies.find(item => item.units.some(unit => supportedUnit(unit.legacyUnit)));
+  function filterBranches(selected) {
+    const enterprise = companies.find(item => item.id === companyFilter.value) || pilot();
+    const units = companyFilter.value ? (enterprise?.units || []) : companies.flatMap(item => item.units.map(unit => ({
+      ...unit,name:item.name + " · " + unit.name
+    })));
+    branchFilter.replaceChildren(option("Todas as unidades",""),...units.map(branch => option(branch.name,branch.id)));
+    branchFilter.value = units.some(unit => unit.id === selected) ? selected : "";
+  }
+
+  let nativeFilterKey;
+  function renderNativeManager() {
+    const system = systemFilter.value;
+    const company = companies.find(item => item.id === companyFilter.value);
+    const branchCompany = companies.find(item => item.units.some(unit => unit.id === branchFilter.value));
+    const branch = branchCompany?.units.find(unit => unit.id === branchFilter.value);
+    const key = [system,company?.id,branch?.id].join(":");
+    if (key === nativeFilterKey) return;
+    nativeFilterKey = key;
+    nativePanel.hidden = !nativeManagers.has(system);
+    nativePanel.replaceChildren();
+    if (nativePanel.hidden) return;
+    const authorized = pilot();
+    if (!authorized || [company,branchCompany].some(item => item && item.id !== authorized.id) || (branch && !supportedUnit(branch.legacyUnit))) {
+      nativePanel.append(element("p","hint","O aplicativo não está vinculado à empresa ou unidade selecionada."));
+      return;
+    }
+    if (system === "sterya" && !branch) {
+      nativePanel.append(element("p","hint","Selecione Salto de Pirapora ou Sorocaba para gerenciar as contas do STERYA."));
+      return;
+    }
+    if (system === "mentoria" && branch) {
+      nativePanel.append(element("p","hint","Os acessos da Mentoria são gerenciados pelos próprios chamados. Escolha Todas as unidades para abrir o gerenciamento."));
+      return;
+    }
+    const forwarded = new URLSearchParams(params);
+    forwarded.set("embutido","1");
+    const ticketUnit = params.get("unidadeId");
+    const oldUnit = params.get("unidade");
+    if (params.get("sistema") !== system || (ticketUnit && branch?.id !== ticketUnit) ||
+        (supportedUnit(oldUnit) && branch?.legacyUnit !== oldUnit)) forwarded.delete("ticket");
+    if (branch) forwarded.set("unidade",branch.legacyUnit);
+    else forwarded.delete("unidade");
+    const section = element("div");
+    nativePanel.append(section);
+    const load = system === "lyvra"
+      ? import("./integrations/lyvra-access.js").then(module => module.showLyvraAccounts(section,forwarded))
+      : system === "sterya"
+      ? import("./integrations/sterya.js").then(module => module.showSteryaAccounts(section,forwarded))
+      : import("./integrations/mentoria-accounts.js").then(module => module.showMentoriaAccounts(section,forwarded.get("ticket"),true));
+    load.catch(() => section.replaceChildren(element("p","notice","Não foi possível abrir os acessos deste aplicativo.")));
+  }
+
+  filters.addEventListener("change",event => {
+    if (event.target === companyFilter) filterBranches("");
+    const url = new URL(location.href);
+    url.searchParams.set("modo","lista");
+    for (const [name,value] of [["sistema",systemFilter.value],["empresa",companyFilter.value],["unidadeId",branchFilter.value]]) {
+      if (value) url.searchParams.set(name,value);
+      else url.searchParams.delete(name);
+    }
+    url.searchParams.delete("unidade");
+    history.replaceState(history.state,"",url);
+    renderRoster();
+  });
 
   function renderRoster() {
-    const ordered = [...users.values()].sort((a,b)=>alphabetical(a.displayName,b.displayName)||alphabetical(a.username,b.username));
+    const system = systemFilter.value;
+    const ordered = [...users.values()].filter(account => (
+      (!system || system === "cc-one" || (account.grants || []).some(grant => grant.app === system)) &&
+      (!companyFilter.value || account.companyId === companyFilter.value) &&
+      (!branchFilter.value || (account.branchIds || []).includes(branchFilter.value))
+    )).sort((a,b)=>alphabetical(a.displayName,b.displayName)||alphabetical(a.username,b.username));
     emptyList.hidden = ordered.length > 0;
-    emptyList.textContent = "Nenhum acesso cadastrado.";
+    emptyList.textContent = "Nenhuma conta do Hub encontrada para estes filtros.";
     columns.hidden = ordered.length === 0;
     accountList.replaceChildren();
     for (const account of ordered) {
@@ -541,6 +785,11 @@ export async function showAccess(parent, params, central) {
       row.classList.toggle("selected",selected);
       const person = element("div","access-person");
       person.append(element("strong","",account.displayName),element("small","hint",account.username));
+      const employer = companies.find(item => item.id === account.companyId);
+      if (employer) {
+        const branches = employer.units.filter(unit => (account.branchIds || []).includes(unit.id));
+        person.append(element("small","hint",[employer.name,...branches.map(branch => branch.name)].join(" · ")));
+      }
 
       const permissions = element("div","access-permissions");
       for (const name of accountSectors(account)) permissions.append(element("span","access-chip",name));
@@ -569,9 +818,10 @@ export async function showAccess(parent, params, central) {
       row.append(person,permissions,controls);
       accountList.append(row);
     }
+    if (view === "list") renderNativeManager();
   }
 
-  function loadAccount() {
+  function loadAccount(prefill = false) {
     result.hidden = true;
     result.replaceChildren();
     notice(status,"");
@@ -582,11 +832,20 @@ export async function showAccess(parent, params, central) {
       ? "Gere um código de uso único para " + account.displayName + " (" + account.username + ")."
       : account ? account.username : "";
     formIntro.hidden = !formIntro.textContent;
-    newAccount.hidden = !account;
+    backToRoster.hidden = !account;
     settings.hidden = settings.disabled = issuing;
     username.value = (account?.username || "").replace(/@ceoclubhub$/i,"");
     username.readOnly = Boolean(account);
     displayName.value = account?.displayName || "";
+    company.required = !account || Boolean(account.companyId);
+    company.disabled = Boolean(account?.companyId);
+    const prefilled = prefill ? params.get("empresa") : "";
+    company.value = account?.companyId || prefilled || "";
+    if (!company.value) company.selectedIndex = 0;
+    const branchId = params.get("unidadeId");
+    const prefillBranches = prefilled && params.get("abrangencia") === "todas"
+      ? (selectedCompany()?.units || []).map(unit => unit.id) : prefilled && branchId ? [branchId] : [];
+    setBranches(account?.branchIds || prefillBranches);
     const savedSectors = accountSectors(account);
     sector.value = account?.sector || savedSectors[0] || "";
     previousPrimary = sector.value;
@@ -599,6 +858,7 @@ export async function showAccess(parent, params, central) {
     save.textContent = issuing ? "Gerar código de " + (account.activated ? "recuperação" : "ativação")
       : account ? "Salvar acessos" : "Criar acesso e gerar código";
     const existing = new Map((account?.grants || []).map(grant => [grant.app,grant]));
+    permissions.open = Boolean(existing.size);
     centralOptions.open = false;
     for (const [id,row] of rows) {
       const grant = existing.get(id);
@@ -616,16 +876,18 @@ export async function showAccess(parent, params, central) {
       row.update();
     }
     applySectors();
+    queueProfileMatches();
     updateTicketHelp();
     renderRoster();
   }
-  async function refresh(target, mode = "edit") {
+  async function refresh(target, mode = "edit", prefill = false) {
     const payload = await api("users");
     directories = payload.directories || {};
     users = new Map(payload.users.map(item=>[item.username,item]));
     activeUsername = users.has(target) ? target : "";
     formMode = activeUsername ? mode : "create";
-    loadAccount();
+    loadAccount(prefill);
+    showView(view);
     if (target && !activeUsername) {
       username.value = target.replace(/@ceoclubhub$/i,"");
       updateTicketHelp();
@@ -641,13 +903,22 @@ export async function showAccess(parent, params, central) {
     if (busy) return;
     const target = canonicalUsername(username.value);
     if (action !== "issue-code") {
+      if (company.value && !selectedBranches().length) {
+        notice(status,"Selecione pelo menos uma unidade da empresa.");
+        return (branchChoices.querySelector("input") || company).focus();
+      }
       const selected = selectedSectors();
       for (const [app,row] of rows) {
-        if (!sectorsAllow(selected,app) || !row.toggle.checked || row.mode.value !== "existing" || uuid.test(row.selection.subject)) continue;
+        if (!appAllowed(selected,app,row) || !row.toggle.checked) continue;
         if (app === "central") centralOptions.open = true;
-        notice(status,"Selecione pelo nome o perfil existente no " + applications[app].name + " ou vincule este aplicativo depois.");
-        (row.pick.hidden ? row.later : row.pick).focus();
-        return;
+        const missingProfile = row.mode.value === "existing" && !uuid.test(row.selection.subject);
+        const unitProblem = row.validateUnits() || (!splitUnits(row.units.value).length && "Informe as unidades liberadas para " + applications[app].name + ".");
+        if (missingProfile || unitProblem) {
+          permissions.open = true;
+          notice(status,missingProfile ? "Selecione o perfil existente no " + applications[app].name + " ou salve sem vincular esse aplicativo." : unitProblem);
+          (missingProfile && !row.pick.disabled ? row.pick : row.toggle).focus();
+          return;
+        }
       }
     }
     validateTicket();
@@ -670,7 +941,11 @@ export async function showAccess(parent, params, central) {
       body.displayName = displayName.value.trim();
       body.sector = sector.value;
       body.sectors = selectedSectors();
-      body.grants = [...rows.entries()].filter(([id,row])=>sectorsAllow(body.sectors,id)&&row.toggle.checked).map(([app,row])=>{
+      if (company.value) {
+        body.companyId = company.value;
+        body.branchIds = selectedBranches().map(branch => branch.id);
+      }
+      body.grants = [...rows.entries()].filter(([id,row])=>appAllowed(body.sectors,id,row)&&row.toggle.checked).map(([app,row])=>{
         const grant = {app,role:row.role.value,units:splitUnits(row.units.value)};
         if (row.mode.value === "new") {
           const provision = {kind:"new"};
@@ -695,9 +970,10 @@ export async function showAccess(parent, params, central) {
       approvedTicket.value = "";
       identity.checked = false;
     } catch (error) {
-      if (error.status === 403 && error.message === "O chamado deve abranger todas as unidades deste acesso.") {
+      if (error.status === 403 && ["O chamado deve abranger todas as unidades deste acesso.",
+        "Use um chamado aprovado para a empresa deste acesso."].includes(error.message)) {
         const context = ticketContext(body.grants, body.ticketId);
-        const scope = context.scope === "mentoria" ? "Hub · todas as unidades" : unitLabel(context.scope);
+        const scope = ticketScopeName(context);
         notice(status,"O chamado aprovado tem outra abrangência. Para este acesso, selecione “" + scope + "” e use o novo protocolo após a aprovação. ");
         const retry = link(accessTicketHref(context), "Abrir chamado com a abrangência correta");
         retry.target = newTicket.target;
@@ -713,11 +989,22 @@ export async function showAccess(parent, params, central) {
     event.preventDefault();
     submit(formMode === "code" ? "issue-code" : activeUsername ? "update-access" : "create");
   };
-  form.inert = true;
+  showView(view);
+  form.inert = roster.inert = nav.inert = true;
   try {
+    const directory = await api("company-directory");
+    companies = directory.companies;
+    company.replaceChildren(option("Selecione a empresa",""),...companies.map(item => option(item.name,item.id)));
+    companyFilter.replaceChildren(option("Todas as empresas",""),...companies.map(item => option(item.name,item.id)));
+    const legacy = params.get("unidade");
+    const aliasBranch = pilot()?.units.find(unit => unit.legacyUnit === legacy);
+    const initialBranch = params.get("unidadeId") || aliasBranch?.id;
+    companyFilter.value = params.get("empresa") || (aliasBranch ? pilot().id : "");
+    if (!companyFilter.value) companyFilter.selectedIndex = 0;
+    filterBranches(initialBranch);
     const requested = params.get("usuario");
-    await refresh(requested ? canonicalUsername(requested) : "");
-    form.inert = false;
+    await refresh(requested ? canonicalUsername(requested) : "", "edit", true);
+    form.inert = roster.inert = nav.inert = false;
   } catch (error) {
     layout.replaceChildren(link(location.href,"Tentar novamente","secondary"));
     notice(status,error.message);

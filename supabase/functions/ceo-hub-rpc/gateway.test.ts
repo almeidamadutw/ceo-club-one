@@ -127,11 +127,17 @@ Deno.test("guest ticket calls are restricted to null actors and pseudonymize the
   for (const functionName of ["central_suporte_create", "hub_create_access_ticket"]) {
     assert.equal((await gateway(request({ functionName, args }))).status, 200);
   }
+  const { p_unidade: _legacyUnit, ...shared } = args;
+  const scoped = { ...shared, p_company_id: "company", p_branch_id: "branch" };
+  assert.equal((await gateway(request({ functionName: "hub_create_company_ticket", args: scoped }))).status, 200);
+  assert.equal((await gateway(request({ functionName: "hub_create_company_ticket", args: { ...scoped, p_actor_id: "fake" } }))).status, 400);
+  assert.equal((await gateway(request({ functionName: "hub_create_company_ticket", args: { ...scoped, p_unidade: "salto" } }))).status, 400);
   assert.equal((await gateway(request({ functionName: "central_suporte_create", args: { ...args, p_actor_id: "fake" } }))).status, 400);
   assert.equal((await gateway(request({ functionName: "central_suporte_create", args: { ...args, p_rate_bucket: "raw" } }))).status, 400);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   const pseudonym = JSON.parse(String(calls[0].request.body)).p_rate_bucket;
   assert.match(pseudonym, /^[a-f0-9]{64}$/);
   assert.notEqual(pseudonym, sourceBucket);
   assert.equal(JSON.parse(String(calls[1].request.body)).p_rate_bucket, pseudonym);
+  assert.equal(JSON.parse(String(calls[2].request.body)).p_rate_bucket, pseudonym);
 });
