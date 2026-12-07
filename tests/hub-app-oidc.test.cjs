@@ -66,19 +66,20 @@ test("registered OIDC callbacks are production-only and do not publish unverifie
   process.env.VERCEL_ENV = "production";
   const installed = configuredApps();
   assert.equal(installed.get("re-human").callback.href, "https://re-human-liard.vercel.app/api/hub/callback");
-  assert.equal(installed.get("re-human").ready, false);
+  assert.equal(installed.get("re-human").ready, true);
   assert.equal(installed.get("avera").oidc, true);
-  assert.equal(installed.get("avera").ready, false);
+  assert.equal(installed.get("avera").ready, true);
 
   const previousFetch = global.fetch;
   t.after(() => { global.fetch = previousFetch; });
-  const pending = { app: "avera", role: "member", units: ["salto"] };
+  const pending = { app: "nezva", role: "operator", units: ["salto"] };
+  const enabled = { app: "avera", role: "member", units: ["salto"] };
   const calls = [];
   global.fetch = async (url, options) => {
     assert.equal(url.href, "https://db.example.test/rest/v1/rpc/hub_auth_operation");
     const { operation, input } = JSON.parse(options.body);
     calls.push({ operation, input });
-    return Response.json(operation === "session" ? { grants: [pending] } : {});
+    return Response.json(operation === "session" ? { grants: [pending, enabled] } : {});
   };
   const cookie = "__Host-hub=" + opaque();
   async function request(query) {
@@ -92,16 +93,20 @@ test("registered OIDC callbacks are production-only and do not publish unverifie
     await api({ method: "GET", url: "/api/hub?" + query, headers: { cookie } }, result);
     return result;
   }
-  assert.deepEqual((await request("action=session")).body.user.grants[0], { ...pending, ready: false, origin: null });
-  assert.equal((await request("action=launch&app=avera")).statusCode, 503);
+  assert.deepEqual((await request("action=session")).body.user.grants, [
+    { ...pending, ready: false, origin: null },
+    { ...enabled, ready: true, origin: installed.get("avera").start.origin }
+  ]);
+  assert.equal((await request("action=launch&app=nezva")).statusCode, 503);
+  assert.equal((await request("action=launch&app=avera")).headers.Location, installed.get("avera").start.href);
   const proof = "&state=" + opaque() + "&challenge=" + opaque();
-  assert.equal((await request("action=authorize&app=nezva" + proof)).statusCode, 403);
+  assert.equal((await request("action=authorize&app=lyvra" + proof)).statusCode, 403);
   assert.equal(calls.filter(call => call.operation === "authorize").length, 0);
-  const authorize = await request("action=authorize&app=avera" + proof);
+  const authorize = await request("action=authorize&app=nezva" + proof);
   assert.equal(authorize.statusCode, 303);
   const callback = new URL(authorize.headers.Location);
-  assert.equal(callback.origin + callback.pathname, installed.get("avera").callback.href);
-  assert.equal(calls.find(call => call.operation === "authorize").input.app, "avera");
+  assert.equal(callback.origin + callback.pathname, installed.get("nezva").callback.href);
+  assert.equal(calls.find(call => call.operation === "authorize").input.app, "nezva");
 
   const secret = opaque();
   const current = installed.get("avera");
