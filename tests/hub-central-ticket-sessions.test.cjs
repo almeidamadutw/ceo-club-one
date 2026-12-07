@@ -10,7 +10,7 @@ const hash = () => randomBytes(32).toString("hex");
 const units = ["salto","sorocaba","mentoria","outra"];
 const migration = name => readFileSync(require.resolve("../supabase/migrations/" + name + ".sql"), "utf8");
 
-test("Central issues staff-only entries and verifies the native role and Hub session on every use", async t => {
+test("Central verifies staff and requester identities against current native role and Hub session", async t => {
   const db = await PGlite.create();
   t.after(() => db.close());
   await db.exec(`
@@ -25,6 +25,7 @@ test("Central issues staff-only entries and verifies the native role and Hub ses
   const sql = migration("20261204142423_hub_central_ticket_sessions");
   await db.exec(sql);
   await db.exec(sql);
+  await db.exec(migration("20261204192624_hub_central_requesters"));
 
   const invoke = async (fn, ...params) => db.transaction(async tx => {
     await tx.exec("set local role service_role");
@@ -34,21 +35,21 @@ test("Central issues staff-only entries and verifies the native role and Hub ses
   const issue = (s,h) => invoke("hub_issue_central_ticket_entry",s,h);
   const exchange = (code,local) => invoke("hub_exchange_central_ticket_entry",code,local);
   const resolve = h => invoke("hub_resolve_central_ticket_session",h);
-  const fixtures = async ({grantRole,nativeRole=grantRole,internal=false,allowedUnits=units}) => {
+  const fixtures = async ({grantRole,nativeRole=grantRole,internal=false,allowedUnits=units,app="central"}) => {
     const id = randomUUID(), subject = randomUUID(), session = hash();
     await db.query("insert into public.fixture_staff values ($1,$2)",[subject,nativeRole]);
     await db.query(`insert into hub_private.accounts(id,username,display_name,sector,is_support,password_hash)
       values ($1,$2,'Pessoa de teste',$3,$4,'fixture')`,[id,"test"+id+"@ceoclubhub",internal?"Suporte":"Direção",internal]);
-    await db.query("insert into hub_private.grants(account_id,app,subject,role,units) values ($1,'central',$2,$3,$4)",[id,subject,grantRole,allowedUnits]);
+    await db.query("insert into hub_private.grants(account_id,app,subject,role,units) values ($1,$2,$3,$4,$5)",[id,app,subject,grantRole,allowedUnits]);
     await db.query("insert into hub_private.sessions(token_hash,account_id,expires_at) values ($1,$2,now()+interval '2 hours')",[session,id]);
     return {id,subject,session};
   };
   const support = await fixtures({grantRole:"support",internal:true});
   const approver = await fixtures({grantRole:"approver"});
   for (const denied of [
-    await fixtures({grantRole:"requester"}),
     await fixtures({grantRole:"support",internal:false}),
     await fixtures({grantRole:"approver",nativeRole:"requester"}),
+    await fixtures({grantRole:"mentor",nativeRole:"approver",app:"mentoria",allowedUnits:["mentoria"]}),
     await fixtures({grantRole:"approver",allowedUnits:["salto"]})
   ]) {
     assert.equal(await roleOf(denied.session),null);
@@ -56,6 +57,16 @@ test("Central issues staff-only entries and verifies the native role and Hub ses
   }
   assert.equal(await roleOf(support.session),"support");
   assert.equal(await roleOf(approver.session),"approver");
+  for (const requester of [
+    await fixtures({grantRole:"requester",allowedUnits:["salto"]}),
+    await fixtures({grantRole:"mentorado",nativeRole:"requester",app:"mentoria",allowedUnits:["mentoria"]}),
+  ]) {
+    assert.equal(await roleOf(requester.session),"requester");
+    const code = hash(), credential = hash();
+    await issue(requester.session,code);
+    assert.equal((await exchange(code,credential)).role,"requester");
+    assert.deepEqual(await resolve(credential),{userId:requester.subject,role:"requester"});
+  }
   assert.equal(await roleOf(hash()),null);
   await assert.rejects(issue(support.session,"not-a-digest"),{code:"PT400"});
   const entry = hash(), local = hash();

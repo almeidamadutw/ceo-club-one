@@ -160,11 +160,11 @@ module.exports = async function hub(req, res) {
     }
     if (action === "session") {
       const user = await rpc("session", { tokenHash: session });
-      const centralStaff = user.grants.some(grant => grant.app === "central" && ["support", "approver"].includes(grant.role));
+      const centralStaff = user.grants.some(grant => grant.app === "central" || grant.app === "mentoria");
       let centralTickets = false;
       if (centralStaff) {
         const role = await databaseRpc("hub_central_ticket_role", { p_session_hash: session }).catch(() => null);
-        centralTickets = role === "support" || role === "approver";
+        centralTickets = ["support", "approver", "requester"].includes(role);
       }
       return res.json({ user: withAvailability(user, configs), centralTickets });
     }

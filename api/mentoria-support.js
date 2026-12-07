@@ -1,6 +1,7 @@
 "use strict";
 
-const { HubError, databaseRpc, readOrigin, reject, sessionHash } = require("../lib/hub-auth");
+const { HubError, databaseRpc, readOrigin, reject } = require("../lib/hub-auth");
+const { withMentoriaIdentity } = require("../lib/mentoria-session");
 
 const actions = new Set(["logs", "finance", "finance-adjust"]);
 
@@ -18,9 +19,11 @@ module.exports = async function mentoriaSupport(req, res) {
     if (!actions.has(request?.action) || !request.input || typeof request.input !== "object" ||
         Array.isArray(request.input) || JSON.stringify(request).length > 4000) reject(400, "Operação da Mentoria inválida.");
 
-    const result = await databaseRpc("hub_mentoria_support", {
-      p_session_hash: sessionHash(req), p_action: request.action, p_input: request.input
-    });
+    const args = { p_action: request.action, p_input: request.input };
+    const result = await withMentoriaIdentity(req,
+      session => databaseRpc("hub_mentoria_support", { ...args, p_session_hash: session }),
+      token => databaseRpc("hub_mentoria_legacy_support", { ...args, p_token_hash: token })
+    );
     return res.json(result);
   } catch (error) {
     const known = error instanceof HubError;

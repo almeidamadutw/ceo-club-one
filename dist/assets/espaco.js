@@ -12,6 +12,9 @@ const appHref = id => "/espaco/?" + new URLSearchParams({app: id});
 let user = null;
 let sessionUnavailable = false;
 let grants = new Map();
+let centralTickets = false;
+let mentoria = null;
+let mentoriaError = "";
 
 function logo(id) {
   const img = document.createElement("img");
@@ -113,14 +116,51 @@ function openApplication() {
 }
 
 function ticketStaff() {
-  return user?.isSupport === true || grants.get("central")?.role === "approver";
+  return user?.isSupport === true || grants.get("central")?.role === "approver" ||
+    (!centralTickets && ["support", "approver"].includes(mentoria?.role));
+}
+
+function mentoriaLogin() {
+  return "/api/central-support?" + new URLSearchParams({mentoria: "entry", next: location.pathname + location.search});
+}
+
+async function resolveMentoria() {
+  if (location.hash.startsWith("#mentoria=")) {
+    const code = location.hash.slice("#mentoria=".length);
+    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      const response = await fetch("/api/central-support?mentoria=exchange", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code}), cache: "no-store"
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Entre novamente com a conta da Mentoria.");
+      const target = new URL(result.next, location.origin);
+      if (target.origin !== location.origin || target.pathname !== "/suporte/") throw new Error("Retorno da Central inválido.");
+      location.replace(target.href);
+      return true;
+    } catch (error) {
+      mentoriaError = error.message;
+    }
+  }
+  try {
+    const response = await fetch("/api/central-support?mode=mentoria-session", {cache: "no-store"});
+    if (response.ok) mentoria = await response.json();
+  } catch { /* The normal Hub entry remains available. */ }
+  return false;
 }
 
 async function nativeSupport(options) {
+  if (!centralTickets && !mentoria && !options.newTicket) {
+    panel.append(heading("Consultar chamados", mentoriaError || "Entre com sua conta para acompanhar seus chamados."),
+      link(loginPath(location.pathname + location.search), "Entrar no Hub", "primary"),
+      link(mentoriaLogin(), "Entrar com a conta da Mentoria", "secondary"),
+      link("/suporte/?novo=1", "Abrir chamado", "secondary"));
+    return;
+  }
   const {mountCentralSupport} = await import("./central-support.js");
   mountCentralSupport(panel, params, {
     ...options,
-    isSignedIn: Boolean(user),
+    isSignedIn: Boolean(centralTickets || mentoria),
     loginHref: loginPath(location.pathname + location.search)
   });
 }
@@ -130,27 +170,44 @@ function selectSupportNav() {
   const access = tab === "acessos" || tab === "gerenciar-acessos";
   const integrations = tab === "integracoes";
   const operations = tab === "operacoes" || tab === "operacao-avera";
+  const mentoriaOperations = operations && mentoria?.canOperateMentoria && params.get("sistema") === "mentoria";
   const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
     access && privileged ? "#menu-access" : integrations && privileged ? "#menu-integrations" :
-    operations && privileged ? "#menu-operations" :
+    operations && (privileged || mentoriaOperations) ? "#menu-operations" :
     tab === "pedidos-de-acesso" && ticketStaff() ? "#menu-access-tickets" : "#menu-tickets";
   active($(current));
-  return {privileged, access, integrations, operations};
+  return {privileged, access, integrations, operations, mentoriaOperations};
 }
-function openSupport() {
+async function openSupport() {
   setTitle("Central de Suporte");
   active($("#rail-support"));
-  const {privileged, access, integrations, operations} = selectSupportNav();
+  const {privileged, access, integrations, operations, mentoriaOperations} = selectSupportNav();
   const isNew = params.get("novo") === "1";
+  if (isNew && params.get("sistema") === "nezva" && params.get("tipo") === "cadastro_dentista") {
+    const {showNezvaDentistRequest} = await import("./nezva-dentist-request.js");
+    return showNezvaDentistRequest(panel, params);
+  }
   if (isNew) return nativeSupport({newTicket:true});
-  if (!user) {
-    if (!sessionUnavailable && (params.has("ticket") || tab)) return location.replace(loginPath(location.pathname + location.search));
-    panel.append(heading("Central de Suporte",sessionUnavailable ? "A consulta à sua sessão está indisponível. Você ainda pode abrir um chamado." : "Entre no Hub para consultar seus chamados."),
-      link(loginPath(location.pathname + location.search),"Entrar para consultar chamados","primary"),link("/suporte/?novo=1","Abrir chamado","secondary"));
+  if (!user && !mentoria) {
+    panel.append(heading("Central de Suporte", mentoriaError ||
+      (sessionUnavailable ? "A consulta à sua sessão está indisponível. Você ainda pode abrir um chamado." : "Entre para consultar seus chamados.")),
+      link(loginPath(location.pathname + location.search), "Entrar no Hub", "primary"),
+      link(mentoriaLogin(), "Entrar com a conta da Mentoria", "secondary"),
+      link("/suporte/?novo=1", "Abrir chamado", "secondary"));
     return;
   }
+  if (mentoriaOperations && !privileged) {
+    setTitle("Operações da Mentoria");
+    panel.append(heading("Operações da Mentoria"));
+    const {mountMentoriaSupport} = await import("./integrations/mentoria-support.js");
+    return mountMentoriaSupport(panel, params);
+  }
   if ((access || integrations || operations) && !privileged) {
-    panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."), link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
+    panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."));
+    if (operations && params.get("sistema") === "mentoria" && !mentoria) {
+      panel.append(link(mentoriaLogin(), "Entrar com a conta da Mentoria", "primary"));
+    }
+    panel.append(link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
     return;
   }
   if (integrations) {
@@ -166,7 +223,9 @@ function openSupport() {
   }
   const view = tab === "pedidos-de-acesso" ? "acessos" : tab === "aprovacoes" ? "aprovacoes" : "chamados";
   if (view === "aprovacoes" && !ticketStaff()) {
-    panel.append(heading("Aprovações","A consulta das aprovações é reservada à equipe de suporte e à responsável pelas decisões."),link("/suporte/?aba=chamados","Ir para chamados","secondary"));
+    panel.append(heading("Aprovações","A consulta das aprovações é reservada à equipe de suporte e à responsável pelas decisões."));
+    if (!mentoria) panel.append(link(mentoriaLogin(), "Entrar com a conta da Mentoria", "primary"));
+    panel.append(link("/suporte/?aba=chamados","Ir para chamados","secondary"));
     return;
   }
   return nativeSupport({view});
@@ -176,6 +235,7 @@ async function init() {
   try {
     const result = await api("session");
     user = result.user;
+    centralTickets = result.centralTickets === true;
   } catch (error) {
     sessionUnavailable = error.status !== 401;
     if (!support && sessionUnavailable) {
@@ -184,13 +244,14 @@ async function init() {
       return;
     }
   }
+  if (support && await resolveMentoria()) return;
   if (!support && !user) return location.replace(loginPath(location.pathname + location.search));
   grants = new Map((user?.grants || []).filter(grant => isApp(grant.app)).map(grant => [grant.app,grant]));
   installFramePolicy();
   $("#work").hidden = false;
   $("#loading").hidden = true;
-  $("#logout").hidden = !user;
-  $("#enter").hidden = Boolean(user);
+  $("#logout").hidden = !user && !mentoria;
+  $("#enter").hidden = Boolean(user || mentoria);
   if (user) {
     $("#side-name").textContent = user.displayName || user.username;
     $("#side-sector").textContent = accountSectors(user).join(" · ") || user.username;
@@ -201,7 +262,18 @@ async function init() {
       $("#menu-access-tickets").hidden = !ticketStaff();
       $("#menu-operations").hidden = !user.isSupport;
     }
+  } else if (mentoria) {
+    $("#side-name").textContent = "Conta da Mentoria";
+    $("#side-sector").textContent = "Central de Suporte";
+    $("#avatar").textContent = "M";
   } else $(".side-person").hidden = true;
+  if (support && mentoria) {
+    $("#menu-approvals").hidden = $("#menu-access-tickets").hidden = !ticketStaff();
+    if (mentoria.canOperateMentoria && !user?.isSupport) {
+      $("#menu-operations").href = "/suporte/?aba=operacoes&sistema=mentoria";
+      $("#menu-operations").hidden = false;
+    }
+  }
   for (const id of Object.keys(applications)) {
     if (id === "central" || !grants.has(id)) continue;
     const anchor = link(appHref(id),"","rail-link");
@@ -219,7 +291,13 @@ $("#logout").addEventListener("click", async event => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    await api("logout",{});
+    if (mentoria) {
+      const response = await fetch("/api/central-support?mentoria=logout", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"
+      });
+      if (!response.ok) throw new Error("Não foi possível encerrar a sessão da Mentoria.");
+    }
+    if (user) await api("logout",{});
     panel.replaceChildren();
     location.replace("/acesso/");
   } catch (error) {

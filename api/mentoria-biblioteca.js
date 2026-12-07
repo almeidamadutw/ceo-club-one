@@ -1,6 +1,7 @@
 "use strict";
 
-const { HubError, databaseRpc, digest, opaque, readOrigin, reject, sessionHash } = require("../lib/hub-auth");
+const { HubError, databaseRpc, digest, opaque, readOrigin, reject } = require("../lib/hub-auth");
+const { withMentoriaIdentity } = require("../lib/mentoria-session");
 
 const upstream = "https://www.ceoclubmentoria.app.br";
 const methods = {
@@ -41,7 +42,6 @@ module.exports = async function mentoriaBiblioteca(req, res) {
     const resource = input.searchParams.get("resource");
     if (!Object.hasOwn(methods, resource)) reject(400, "Recurso da Biblioteca inválido.");
     if (!methods[resource].has(req.method)) reject(405, "Método incorreto.");
-    const session = sessionHash(req);
     const path = resource === "files" ? "/api/biblioteca" : "/api/biblioteca/pastas";
     const target = new URL(path, upstream);
     if (req.method === "GET") target.searchParams.set("mentoradoId", "todos");
@@ -56,12 +56,15 @@ module.exports = async function mentoriaBiblioteca(req, res) {
       headers["Content-Type"] = contentType;
       headers.Origin = target.origin;
     }
-    await databaseRpc("hub_issue_biblioteca_request", {
-      p_session_hash: session,
+    const args = {
       p_token_hash: digest(headers["X-Hub-Biblioteca"]),
       p_resource: resource,
       p_verb: req.method,
-    });
+    };
+    await withMentoriaIdentity(req,
+      session => databaseRpc("hub_issue_biblioteca_request", { ...args, p_session_hash: session }),
+      token => databaseRpc("hub_issue_mentoria_biblioteca_request", { ...args, p_session_hash: token })
+    );
     const response = await fetch(target, {
       method: req.method, headers, body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(50000),
     });

@@ -3,6 +3,7 @@
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const { HubError, databaseRpc, digest, opaque, opaquePattern, readOrigin, reject, sessionHash, uuidPattern } = require("../lib/hub-auth");
 const { createGuestTicket, wakeGuestNotifications } = require("../lib/central-support-guest");
+const { legacyIdentity, mentoriaEntry } = require("../lib/mentoria-session");
 
 const upstream = new URL("https://www.ceoclubmentoria.app.br/api/central-suporte");
 const cookieName = "__Host-hub-ticket";
@@ -27,7 +28,7 @@ async function issueTicket(res, parent) {
   await databaseRpc("hub_issue_central_ticket_entry", { p_session_hash: parent, p_code_hash: codeHash });
   const actor = await databaseRpc("hub_exchange_central_ticket_entry", { p_code_hash: codeHash, p_local_hash: digest(local) });
   const subject = actor?.userId;
-  if (!uuidPattern.test(subject || "") || !["support", "approver"].includes(actor?.role)) reject(403, "Seu perfil não tem acesso à fila.");
+  if (!uuidPattern.test(subject || "") || !["support", "approver", "requester"].includes(actor?.role)) reject(403, "Seu perfil não tem acesso à fila.");
   const value = [local, subject, signature(parent, local, subject)].join(".");
   res.setHeader("Set-Cookie", `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=1800`);
   return { local, subject };
@@ -85,6 +86,15 @@ module.exports = async function centralSupport(req, res) {
     if (local.search.length > 4096) reject(400, "Filtro da Central inválido.");
     const contentType = req.headers["content-type"] || "";
     const media = contentType.split(";", 1)[0].trim().toLowerCase();
+    if (local.searchParams.has("mentoria")) {
+      if (req.method === "POST" && media !== "application/json") reject(415, "Formato de envio inválido.");
+      return await mentoriaEntry(req, res, local);
+    }
+    if (local.searchParams.get("mode") === "mentoria-session") {
+      if (req.method !== "GET") reject(405, "Método incorreto.");
+      const actor = await legacyIdentity(req);
+      return res.json({ role: actor.role, canOperateMentoria: actor.canOperateMentoria });
+    }
     const guest = local.searchParams.get("guest") === "1";
     if (guest && (req.method !== "POST" || media !== "application/json")) reject(415, "Formato de envio inválido.");
     if (req.method === "POST" && !["application/json", "multipart/form-data"].includes(media)) reject(415, "Formato de envio inválido.");
@@ -99,15 +109,30 @@ module.exports = async function centralSupport(req, res) {
       return res.json({ ok: true, id });
     }
 
-    const parent = sessionHash(req);
     const target = new URL(upstream);
     target.search = local.search;
-    const saved = savedTicket(req, parent);
-    let result = await callTicketApi(target, req.method, contentType, body, saved || await issueTicket(res, parent));
+    let parent;
+    let actor;
+    let saved;
+    try {
+      parent = sessionHash(req);
+      saved = savedTicket(req, parent);
+      actor = saved || await issueTicket(res, parent);
+    } catch (error) {
+      if (!(error instanceof HubError) || ![401, 403].includes(error.status)) throw error;
+      actor = await legacyIdentity(req);
+    }
+    let result = await callTicketApi(target, req.method, contentType, body, actor);
     // The ticket endpoint rejects invalid credentials before loading or mutating ticket data.
     if (saved && result.status === 401) {
       await result.body?.cancel();
-      result = await callTicketApi(target, req.method, contentType, body, await issueTicket(res, parent));
+      try {
+        actor = await issueTicket(res, parent);
+      } catch (error) {
+        if (!(error instanceof HubError) || ![401, 403].includes(error.status)) throw error;
+        actor = await legacyIdentity(req);
+      }
+      result = await callTicketApi(target, req.method, contentType, body, actor);
     }
     return await sendTicketResponse(res, result);
   } catch (error) {
