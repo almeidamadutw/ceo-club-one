@@ -70,7 +70,7 @@ test("Mentoria exposes the native history and enforces the individual adjustment
   await db.exec(sql);
   await db.exec(sql);
   await db.exec(readFileSync(require.resolve("../supabase/migrations/20261204183700_hub_biblioteca_requests.sql"), "utf8"));
-  const nativeSql = readFileSync(require.resolve("../supabase/migrations/20261206233000_hub_mentoria_native_session.sql"), "utf8");
+  const nativeSql = readFileSync(require.resolve("../supabase/migrations/20261207011958_hub_mentoria_native_session.sql"), "utf8");
   await db.exec(nativeSql);
   await db.exec(nativeSql);
   async function seed(session, support, canAdjust) {
