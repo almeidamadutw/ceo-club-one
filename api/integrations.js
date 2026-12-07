@@ -1,6 +1,7 @@
 "use strict";
 
 const { HubError, databaseRpc, readOrigin, reject, rpc, sessionHash, uuidPattern } = require("../lib/hub-auth");
+const { claimLyvraAccount } = require("../lib/lyvra-access");
 
 const systems = new Set(["avera", "nezva", "lyvra", "sterya", "re-human", "mentoria", "central", "avera-support"]);
 const supportUnits = ["salto", "sorocaba", "mentoria", "outra"];
@@ -71,20 +72,39 @@ module.exports = async function integrations(req, res) {
     const session = sessionHash(req);
     const actor = await supportActor(session, operation.system);
     const { url, secret } = await integrationTarget(operation.system, session);
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...operation, actor }),
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(55000)
-    });
+    const lyvraWrite = operation.system === "lyvra" && ["account-invite", "account-recover"].includes(operation.action);
+    const claim = lyvraWrite ? await claimLyvraAccount(operation.action, operation.input, actor) : null;
+    let response;
+    let result;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+        body: JSON.stringify({ ...operation, ...(claim ? { input: claim.input } : {}), actor }),
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(55000)
+      });
+      result = await response.json().catch(() => null);
+    } catch (error) {
+      if (claim) await claim.finish("uncertain").catch(() => {});
+      throw error;
+    }
+
+    const validResult = result && typeof result === "object" && !Array.isArray(result);
+    if (claim) {
+      const status = response.ok && validResult && typeof result.message === "string" ? "succeeded"
+        : response.status >= 400 && response.status < 500 ? "rejected" : "uncertain";
+      const finalized = await claim.finish(status).catch(() => false);
+      if (!finalized || status === "uncertain") {
+        reject(502, "O sistema não confirmou a operação. Consulte o chamado antes de repetir.");
+      }
+    }
 
     if (response.status === 401) reject(503, "A conexão do sistema com a Central precisa ser revisada.");
     if (response.status === 404) reject(503, "Esta operação ainda não está disponível pelo sistema.");
     if (response.status >= 500) reject(502, "O sistema não confirmou a operação. Consulte o status antes de tentar novamente.");
-    const result = await response.json().catch(() => null);
-    if (!result || typeof result !== "object" || Array.isArray(result)) {
+    if (!validResult) {
       reject(502, "O sistema retornou uma resposta inválida.");
     }
     if (!response.ok && (typeof result.error !== "string" || result.error.length > 500)) {

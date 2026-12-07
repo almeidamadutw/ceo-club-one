@@ -5,6 +5,8 @@ const query = new URLSearchParams(location.search);
 const mode = query.get("modo");
 const action = ({ativar: "activate", senha: "reset"})[mode] || "login";
 const changing = action !== "login";
+const lyvra = changing && query.get("sistema") === "lyvra";
+const lyvraOrigin = "https://lyvrafinanceiro.com.br/";
 const form = $("#login");
 const status = $("#notice");
 const next = safeNext(query.get("next"));
@@ -14,9 +16,9 @@ const copy = {
   reset: ["Criar nova senha", "Informe seu usuário e o código de recuperação entregue pelo suporte.", "Salvar nova senha"]
 };
 const [title, intro, button] = copy[action];
-$("#title").textContent = title;
-$("#intro").textContent = intro;
-document.title = title + " | CEO Club Hub";
+$("#title").textContent = lyvra ? title + " do LYVRA" : title;
+$("#intro").textContent = lyvra ? "Use o código de oito dígitos enviado à caixa responsável pela sua unidade." : intro;
+document.title = $("#title").textContent + " | CEO Club Hub";
 $("#submit").textContent = button;
 $("#recover").hidden = changing;
 $("#activate").hidden = changing;
@@ -28,13 +30,22 @@ for (const anchor of document.querySelectorAll(".auth-options a")) {
   anchor.href = url;
 }
 if (changing) {
-  form.elements.password.minLength = form.elements.confirmation.minLength = 6;
-  form.elements.password.placeholder = "Pelo menos 6 caracteres";
+  form.elements.password.minLength = form.elements.confirmation.minLength = lyvra ? 8 : 6;
+  form.elements.password.placeholder = lyvra ? "Pelo menos 8 caracteres" : "Pelo menos 6 caracteres";
   $("#code-field").hidden = $("#confirm-field").hidden = false;
   form.elements.code.required = form.elements.confirmation.required = true;
   form.elements.code.disabled = form.elements.confirmation.disabled = false;
   $("#password-label").textContent = "Nova senha";
   form.elements.password.autocomplete = "new-password";
+  if (lyvra) {
+    form.elements.username.placeholder = "seunome@lyvrafinanceiro";
+    form.elements.code.inputMode = "numeric";
+    form.elements.code.pattern = "[0-9]{8}";
+    form.elements.code.maxLength = 8;
+    $("#back").href = lyvraOrigin;
+    $("#back").textContent = "Voltar ao LYVRA";
+    $("#contact").href = "/suporte/?novo=1&sistema=lyrva";
+  }
   $("#contact").href += "&categoria=" + (action === "activate" ? "ativacao_acesso" : "alteracao_senha");
 }
 if (query.get("feito") === "1" && !changing) notice(status, "Senha salva. Entre com sua nova senha.", true);
@@ -47,6 +58,30 @@ if (signingOut) {
   $(".auth-options").replaceChildren(Object.assign(document.createElement("a"), {href:"/espaco/",textContent:"Voltar ao Hub"}));
 }
 if (!changing && !signingOut) api("session").then(({user}) => { if (user) location.replace(next); }).catch(() => {});
+
+async function changeLyvraPassword(values) {
+  const response = await fetch("/api/lyvra-credential", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: values.get("username").trim(),
+      code: values.get("code").trim(),
+      password: values.get("password"),
+      type: action === "activate" ? "invite" : "recovery",
+    }),
+    cache: "no-store",
+    credentials: "same-origin",
+    redirect: "error",
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) throw new Error(result?.error || "O LYVRA não confirmou a operação.");
+  form.reset();
+  notice(status, "Senha salva. Entre no LYVRA com seu usuário.", true);
+  form.replaceChildren(status, Object.assign(document.createElement("a"), {
+    href: lyvraOrigin, textContent: "Entrar no LYVRA", className: "primary",
+  }));
+}
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if ($("#submit").disabled) return;
@@ -64,6 +99,10 @@ form.addEventListener("submit", async event => {
   $("#submit").disabled = true;
   notice(status, "");
   try {
+    if (lyvra) {
+      await changeLyvraPassword(values);
+      return;
+    }
     const body = {username: canonicalUsername(values.get("username")), password: values.get("password")};
     if (changing) body.code = values.get("code").trim();
     await api(action, body);
