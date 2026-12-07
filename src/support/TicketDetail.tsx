@@ -24,6 +24,7 @@ const eventos: Record<string, string> = {
   deny: "Solicitação negada",
   start: "Execução iniciada",
   complete: "Execução concluída",
+  cancel: "Chamado cancelado",
   reply: "Mensagem enviada",
   legacy_import: "Histórico anterior à Central",
   identity_verified: "Identidade confirmada",
@@ -62,6 +63,7 @@ type TicketDetailProps = {
   role: CentralRole;
   approverConfigured: boolean;
   canDecideForwarded: boolean;
+  canCancel: boolean;
   onAction: (action: CentralAction, text?: string, proof?: File) => Promise<void>;
   onOpenProof: () => Promise<void>;
 };
@@ -73,10 +75,10 @@ export function TicketDetail(props: TicketDetailProps) {
 export default TicketDetail;
 
 function ConteudoTicket({
-  ticket, events, messages, role, approverConfigured, canDecideForwarded, onAction, onOpenProof,
+  ticket, events, messages, role, approverConfigured, canDecideForwarded, canCancel, onAction, onOpenProof,
 }: TicketDetailProps) {
   const detalheId = useId();
-  const [formulario, setFormulario] = useState<"deny" | "complete" | null>(null);
+  const [formulario, setFormulario] = useState<"deny" | "complete" | "cancel" | null>(null);
   const [justificativa, setJustificativa] = useState("");
   const [relato, setRelato] = useState("");
   const [arquivo, setArquivo] = useState<File | undefined>();
@@ -97,9 +99,11 @@ function ConteudoTicket({
   const podeIniciar = suporte && ticket.etapa === "aprovado";
   const podeConcluir = suporte && ticket.etapa === "em_execucao";
   const aguardaDra = suporte && ticket.etapa === "aguardando_dra";
-  const encerrado = ticket.etapa === "negado" || ticket.etapa === "concluido";
+  const cancelado = ticket.etapa === "cancelado";
+  const encerrado = cancelado || ticket.etapa === "negado" || ticket.etapa === "concluido";
   const podeResponder = !encerrado;
-  const temControles = podeTriar || podeDecidir || podeIniciar || podeConcluir || aguardaDra;
+  const podeCancelar = canCancel && !encerrado;
+  const temControles = podeTriar || podeDecidir || podeIniciar || podeConcluir || aguardaDra || podeCancelar;
   const categoria = parseCategory(ticket.categoria);
   const categoriaLabel = categoria ? centralCategories[categoria] : nomeCategoriaTicket(ticket.categoria);
   const veAcessosHub = podeConcluir && ["cc-one", "mentoria", "lyrva", "sterya"].includes(ticket.sistema) && isAccessCategory(ticket.categoria);
@@ -159,7 +163,7 @@ function ConteudoTicket({
     setArquivo(file);
   }
 
-  function abrirFormulario(tipo: "deny" | "complete") {
+  function abrirFormulario(tipo: "deny" | "complete" | "cancel") {
     setErro("");
     setFormulario(tipo);
   }
@@ -241,6 +245,7 @@ function ConteudoTicket({
           <h3>O que foi solicitado</h3>
           <p className={styles.copy}>{ticket.mensagem || "O chamado foi registrado sem descrição."}</p>
         </section>
+        {cancelado && <p className={styles.note}>Chamado cancelado por abertura errada.</p>}
 
         {erro && <p className={styles.error} role="alert">{erro}</p>}
         {veAcessosHub && <div className={styles.actions}>
@@ -269,7 +274,7 @@ function ConteudoTicket({
                 </label>}
               </>
             )}
-            {formulario === null && (podeTriar || podeDecidir || podeIniciar || podeConcluir) && (
+            {formulario === null && (podeTriar || podeDecidir || podeIniciar || podeConcluir || podeCancelar) && (
               <div className={styles.actions}>
                 {(podeTriar || podeDecidir) && (
                   <>
@@ -321,10 +326,27 @@ function ConteudoTicket({
                     Registrar execução
                   </button>
                 )}
+                {podeCancelar && (
+                  <button type="button" className={styles.danger} disabled={pendente} onClick={() => abrirFormulario("cancel")}>
+                    Cancelar por abertura errada
+                  </button>
+                )}
               </div>
             )}
             {podeTriar && !approverConfigured && (
               <p className={styles.note}>O encaminhamento estará disponível após vincular a conta da Dra. Luciana à Central.</p>
+            )}
+            {formulario === "cancel" && podeCancelar && (
+              <form className={styles.form} onSubmit={(event) => {
+                event.preventDefault();
+                void executar(() => onAction("cancel"), fecharFormulario);
+              }}>
+                <p className={styles.note}>Confirma o cancelamento por abertura errada? O protocolo e o histórico ficarão disponíveis para consulta.</p>
+                <div className={styles.actions}>
+                  <button className={styles.dangerFilled} disabled={pendente}>{pendente ? "Cancelando…" : "Confirmar cancelamento"}</button>
+                  <button type="button" className={styles.secondary} disabled={pendente} onClick={fecharFormulario}>Voltar</button>
+                </div>
+              </form>
             )}
             {formulario === "deny" && podeDecidir && (
               <form className={styles.form} onSubmit={negar}>
@@ -377,7 +399,7 @@ function ConteudoTicket({
           </section>
         )}
 
-        {equipe && (ticket.tem_comprovante || ticket.comprovante_texto || (encerrado && ticket.legado)) && (
+        {equipe && (ticket.tem_comprovante || ticket.comprovante_texto || (encerrado && !cancelado && ticket.legado)) && (
           <section className={styles.section}>
             <h3>Comprovante</h3>
             {ticket.comprovante_texto && <p className={styles.copy}>{ticket.comprovante_texto}</p>}

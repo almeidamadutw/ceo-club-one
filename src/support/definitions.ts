@@ -54,6 +54,7 @@ export const centralStages = {
   negado: "Negado",
   em_execucao: "Em execução",
   concluido: "Concluído",
+  cancelado: "Cancelado",
 } as const;
 
 export type CentralSystem = keyof typeof centralSystems;
@@ -61,7 +62,7 @@ export type CentralUnit = keyof typeof centralUnits;
 export type CentralCategory = keyof typeof centralCategories;
 export type CentralStage = keyof typeof centralStages;
 export type CentralRole = "support" | "approver" | "requester";
-export type CentralAction = "triage" | "forward" | "approve" | "deny" | "start" | "complete" | "reply";
+export type CentralAction = "triage" | "forward" | "approve" | "deny" | "start" | "complete" | "reply" | "cancel";
 export type CentralTicket = {
   id: string;
   usuario_id: string | null;

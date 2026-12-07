@@ -21,7 +21,7 @@ const nativeLogins = {
 };
 type Tab = keyof typeof pages;
 type Session = { role: CentralRole; key: string };
-type Details = { canDecideForwarded: boolean; ticket: CentralTicket; events: CentralEvent[]; messages: CentralMessage[] };
+type Details = { canDecideForwarded: boolean; canCancel: boolean; ticket: CentralTicket; events: CentralEvent[]; messages: CentralMessage[] };
 export type Initial = {
   initialSystem?: CentralSystem;
   initialUnit?: CentralUnit;
@@ -525,7 +525,7 @@ export default function CentralSupport(initial: Initial) {
           <div className={styles.detail} ref={detailPanel}>
             {showForm ? <FormCard key={session.key} initial={initial} guest={false} onSend={create} onClose={() => setShowForm(false)} /> :
               selected ? (detailError ? <Empty><h2>Chamado indisponível</h2><p role="alert">{detailError}</p></Empty> :
-                current && view ? <TicketDetail key={session.key + selected} canDecideForwarded={current.canDecideForwarded} ticket={current.ticket} events={current.events} messages={current.messages} role={view.role}
+                current && view ? <TicketDetail key={session.key + selected} canDecideForwarded={current.canDecideForwarded} canCancel={current.canCancel} ticket={current.ticket} events={current.events} messages={current.messages} role={view.role}
                   approverConfigured={view.approverConfigured} onAction={ticketAction} onOpenProof={openProof} /> :
                   <Empty><p role="status">Carregando chamado…</p></Empty>) :
               <Empty><h2>Selecione um chamado</h2><p>Veja os detalhes, a etapa atual e o histórico.</p></Empty>}
