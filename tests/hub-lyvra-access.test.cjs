@@ -11,7 +11,7 @@ const redemption = require("../api/lyvra-credential");
 const actor = "e3a450b5-a4ec-4eb1-99e7-48219a607802";
 const ticket = "ff1ef5c7-b146-4f12-9fab-087fcbe3b134";
 const operation = "d97091e0-6f07-4c30-b3ab-bfdac6d767dc";
-const migration = readFileSync(resolve(__dirname, "../supabase/migrations/20261206214500_hub_app_ticket_logins.sql"), "utf8");
+const migration = readFileSync(resolve(__dirname, "../supabase/migrations/20261207005736_hub_app_ticket_logins.sql"), "utf8");
 
 test("LYVRA rejects incomplete proof and unsupported role before reaching the database", async () => {
   const verified = { username: "Exemplo@lyvrafinanceiro", ticketId: ticket, identityConfirmed: true, recoveryUnit: "salto" };

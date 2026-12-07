@@ -209,6 +209,10 @@ function makePicker(onSelected, onUnavailable, central, usesDirectory, skipCentr
 }
 
 export async function showAccess(parent, params, central) {
+  if (params.get("sistema") === "lyvra") {
+    const {showLyvraAccounts} = await import("./integrations/lyvra-access.js");
+    return showLyvraAccounts(parent, params);
+  }
   if (params.get("sistema") === "sterya") {
     const {showSteryaAccounts} = await import("./integrations/sterya.js");
     return showSteryaAccounts(parent, params);
@@ -225,6 +229,7 @@ export async function showAccess(parent, params, central) {
   status.hidden = true;
   parent.append(title,status,layout);
   title.append(link("/suporte/?aba=gerenciar-acessos&sistema=mentoria", "Acessos da Mentoria", "secondary"));
+  title.append(link("/suporte/?aba=gerenciar-acessos&sistema=lyvra", "Acessos do LYVRA", "secondary"));
   title.append(link("/suporte/?aba=gerenciar-acessos&sistema=sterya", "Acessos do STERYA", "secondary"));
 
   const form = element("form","admin-box");
