@@ -269,13 +269,17 @@ revoke all on function hub_private.mentoria_support_for_actor(uuid,text,jsonb) f
 revoke all on function public.hub_mentoria_legacy_support(text,text,jsonb) from public, anon, authenticated;
 grant execute on function public.hub_mentoria_legacy_support(text,text,jsonb) to service_role;
 
-alter table hub_private.biblioteca_requests
-  alter column session_hash drop not null,
-  add column if not exists mentoria_session_hash text references hub_private.mentoria_native_sessions(token_hash) on delete cascade;
-alter table hub_private.biblioteca_requests drop constraint if exists hub_biblioteca_requests_one_session;
-alter table hub_private.biblioteca_requests add constraint hub_biblioteca_requests_one_session
-  check (num_nonnulls(session_hash, mentoria_session_hash) = 1);
-create index if not exists hub_biblioteca_requests_mentoria on hub_private.biblioteca_requests(mentoria_session_hash);
+create table if not exists hub_private.mentoria_biblioteca_requests (
+  token_hash text primary key check (token_hash ~ '^[a-f0-9]{64}$'),
+  session_hash text not null references hub_private.mentoria_native_sessions(token_hash) on delete cascade,
+  resource text not null check (resource in ('files', 'folders')),
+  verb text not null check (verb in ('GET', 'POST', 'PATCH', 'PUT', 'DELETE')),
+  expires_at timestamptz not null
+);
+create index if not exists mentoria_biblioteca_requests_session on hub_private.mentoria_biblioteca_requests(session_hash);
+create index if not exists mentoria_biblioteca_requests_expiry on hub_private.mentoria_biblioteca_requests(expires_at);
+alter table hub_private.mentoria_biblioteca_requests enable row level security;
+revoke all on hub_private.mentoria_biblioteca_requests from public, anon, authenticated, service_role;
 
 create or replace function public.hub_issue_mentoria_biblioteca_request(
   p_session_hash text, p_token_hash text, p_resource text, p_verb text
@@ -291,8 +295,8 @@ begin
      or (p_resource = 'folders' and p_verb in ('GET', 'PUT')) then
     raise exception using errcode = 'PT400', message = 'Operação da Biblioteca inválida.';
   end if;
-  delete from hub_private.biblioteca_requests where expires_at <= statement_timestamp();
-  insert into hub_private.biblioteca_requests(token_hash, mentoria_session_hash, resource, verb, expires_at)
+  delete from hub_private.mentoria_biblioteca_requests where expires_at <= statement_timestamp();
+  insert into hub_private.mentoria_biblioteca_requests(token_hash, session_hash, resource, verb, expires_at)
   values (p_token_hash, p_session_hash, p_resource, p_verb, statement_timestamp() + interval '60 seconds');
   return true;
 end;
@@ -303,19 +307,22 @@ create or replace function public.hub_consume_biblioteca_request(
 ) returns uuid language plpgsql security definer set search_path = ''
 as $function$
 declare
-  request_row hub_private.biblioteca_requests%rowtype;
+  session text;
   actor uuid;
 begin
   delete from hub_private.biblioteca_requests
     where token_hash = p_token_hash and resource = p_resource and verb = p_verb and expires_at > statement_timestamp()
-    returning * into request_row;
+    returning session_hash into session;
+  if found then
+    return hub_private.biblioteca_actor(session);
+  end if;
+  delete from hub_private.mentoria_biblioteca_requests
+    where token_hash = p_token_hash and resource = p_resource and verb = p_verb and expires_at > statement_timestamp()
+    returning session_hash into session;
   if not found then
     raise exception using errcode = 'PT401', message = 'Solicitação da Biblioteca expirada ou inválida.';
   end if;
-  if request_row.session_hash is not null then
-    return hub_private.biblioteca_actor(request_row.session_hash);
-  end if;
-  select a.subject into actor from hub_private.mentoria_actor_for_token(request_row.mentoria_session_hash) a where a.can_operate;
+  select a.subject into actor from hub_private.mentoria_actor_for_token(session) a where a.can_operate;
   if actor is null then
     raise exception using errcode = 'PT403', message = 'Seu perfil não tem acesso à Biblioteca da Mentoria.';
   end if;
