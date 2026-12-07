@@ -90,6 +90,7 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await db.exec(migration("20261207144431_hub_company_access_scope"));
   await db.exec(migration("20261207172408_hub_rh_assignment_scope"));
   await db.exec(migration("20261207173301_hub_verified_native_rh_scope"));
+  await db.exec(migration("20261207175459_hub_company_application_scope"));
 
 
   const [known] = await directory();
@@ -156,87 +157,72 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await approved(newCodeTicket);
   assert.equal((await access("issue-code",{username,ticketId:newCodeTicket,purpose:"activate",identityConfirmed:true,codeHash:hash()})).user.id,account.id);
 
-  const pilotCreate = await openTicket(pilot,known.units[0].id,randomUUID(),"acesso","colaborador@ceoclubhub");
+  const [home, other] = known.units;
+  const forbidden = {code:"PT403",message:/aplicativos/};
+  const pilotCreate = await openTicket(pilot,home.id,randomUUID(),"acesso","colaborador@ceoclubhub");
   await approved(pilotCreate);
-  const member = {app:"re-human",role:"rh",units:["salto"],provision:{kind:"new"}};
-  const pilotFields = {...create,username:"colaborador@ceoclubhub",ticketId:pilotCreate,companyId:pilot,branchIds:[known.units[0].id]};
-  await assert.rejects(access("create",{...pilotFields,grants:[{...member,units:["sorocaba"]}]}),{code:"PT403",message:/aplicativos/});
-  assert.equal((await access("create",{...pilotFields,grants:[member]})).user.grants[0].units[0],"salto");
+  const newRh = {app:"re-human",role:"rh",units:["sorocaba"],provision:{kind:"new"}};
+  const pilotFields = {...create,username:"colaborador@ceoclubhub",ticketId:pilotCreate,companyId:pilot,branchIds:[home.id]};
+  await assert.rejects(access("create",{...pilotFields,grants:[{
+    ...newRh,role:"colaborador",units:["salto","sorocaba"]
+  }]}),{code:"PT400"});
+  const provisioned = (await access("create",{...pilotFields,grants:[newRh]})).user;
+  assert.deepEqual(provisioned.branchIds,[home.id]);
+  assert.deepEqual(provisioned.grants[0].units,["sorocaba"]);
 
-  const hrLogin = "rh-teste@ceoclubhub";
-  const narrow = await openTicket(pilot,known.units[0].id,randomUUID(),"acesso",hrLogin);
-  const broad = await openTicket(pilot,null,randomUUID(),"acesso",hrLogin);
+  const operator = "operador-teste@ceoclubhub";
+  const narrow = await openTicket(pilot,home.id,randomUUID(),"acesso",operator);
   await approved(narrow);
-  await approved(broad);
   const hr = {app:"re-human",role:"rh",units:["salto","sorocaba"],subject:randomUUID()};
-  const hrFields = {...pilotFields,username:hrLogin,grants:[hr]};
-  await assert.rejects(access("create",{...hrFields,ticketId:narrow}),{code:"PT403",message:/aplicativos/});
-  await assert.rejects(access("create",{...hrFields,ticketId:broad,grants:[{...hr,units:["outra"]}]}),{code:"PT403",message:/aplicativos/});
-  await assert.rejects(access("create",{...hrFields,ticketId:broad,grants:[{
-    ...hr,role:"colaborador",units:["sorocaba"],
-  }]}),{code:"PT403",message:/aplicativos/});
-  const linked = (await access("create",{...hrFields,ticketId:broad})).user;
-  assert.deepEqual(linked.branchIds,[known.units[0].id]);
-  assert.deepEqual(linked.grants,[{...hr,provision:null}]);
+  const avera = {app:"avera",role:"member",units:["casal-odonto-sorocaba"],subject:randomUUID()};
+  const lyvra = {app:"lyvra",role:"gestora",units:["2"],provision:{kind:"new"}};
+  const mentoria = {app:"mentoria",role:"mentor",units:["mentoria"],subject:randomUUID()};
+  const mixedFields = {...pilotFields,username:operator,ticketId:narrow,
+    sectors:["RH","CRC / Comercial","Financeiro","Mentoria"],grants:[hr,avera,lyvra,mentoria]};
+  await assert.rejects(access("create",{...mixedFields,branchIds:[other.id]}),{code:"PT403",message:/unidades/});
+  await assert.rejects(access("create",{...mixedFields,username:"outro@ceoclubhub"}),{code:"PT403",message:/usuário/});
+  await assert.rejects(access("create",{...mixedFields,grants:[{...hr,units:["outra"]}]}),forbidden);
+  await assert.rejects(access("create",{...mixedFields,grants:[{...mentoria,role:"suporte"}]}),forbidden);
+  await assert.rejects(access("create",{...mixedFields,grants:[{app:"sterya",role:"gestor",
+    units:staffPilot.units[1].appUnits.sterya,provision:{kind:"new",tenantId:randomUUID()},
+  }],sectors:["RH","Esterilização / Protético"]}),forbidden);
+  const linked = (await access("create",mixedFields)).user;
+  assert.deepEqual(linked.branchIds,[home.id]);
+  assert.deepEqual(Object.fromEntries(linked.grants.map(grant=>[grant.app,grant.units])),
+    {"re-human":["salto","sorocaba"],avera:["casal-odonto-sorocaba"],lyvra:["2"],mentoria:["mentoria"]});
+  await assert.rejects(access("create",mixedFields),{code:"PT409"});
 
-  const narrowCode = await openTicket(pilot,known.units[0].id,randomUUID(),"ativacao_acesso",hrLogin);
-  const broadCode = await openTicket(pilot,null,randomUUID(),"ativacao_acesso",hrLogin);
+  const change = await openTicket(pilot,home.id,randomUUID(),"troca_perfil",operator);
+  await approved(change);
+  const updated = await access("update-access",{...mixedFields,ticketId:change,enabled:true,
+    grants:[{...hr,units:["sorocaba"]},avera,lyvra,mentoria]});
+  assert.deepEqual(updated.branchIds,[home.id]);
+  assert.deepEqual(updated.grants.find(grant=>grant.app==="re-human").units,["sorocaba"]);
+
+  const wrongCode = await openTicket(pilot,other.id,randomUUID(),"ativacao_acesso",operator);
+  const narrowCode = await openTicket(pilot,home.id,randomUUID(),"ativacao_acesso",operator);
+  await approved(wrongCode);
   await approved(narrowCode);
-  await approved(broadCode);
-  const codeInput = {username:hrLogin,purpose:"activate",identityConfirmed:true,codeHash:hash()};
-  await assert.rejects(access("issue-code",{...codeInput,ticketId:narrowCode}),{code:"PT403",message:/aplicativos/});
-  assert.equal((await access("issue-code",{...codeInput,ticketId:broadCode})).user.id,linked.id);
+  const codeInput = {username:operator,purpose:"activate",identityConfirmed:true,codeHash:hash()};
+  await assert.rejects(access("issue-code",{...codeInput,ticketId:wrongCode}),{code:"PT403",message:/unidades/});
+  assert.equal((await access("issue-code",{...codeInput,ticketId:narrowCode})).user.id,linked.id);
 
   const externalLogin = "rh-externo@ceoclubhub";
   const external = await openTicket(company.id,null,randomUUID(),"acesso",externalLogin);
   await approved(external);
   await assert.rejects(access("create",{...create,username:externalLogin,ticketId:external,
-    grants:[{...hr,subject:randomUUID()}]}),{code:"PT403",message:/aplicativos/});
-
-  const verifiedLogin = "rh-verificado@ceoclubhub";
-  const verifiedTicket = await openTicket(pilot,known.units[0].id,randomUUID(),"acesso",verifiedLogin);
-  await approved(verifiedTicket);
-  const nativeRh = {...hr,subject:randomUUID()};
-  const verifiedNativeRh = {username:verifiedLogin,subject:nativeRh.subject,units:["SOROCABA","salto","salto"]};
-  const verifiedFields = {...pilotFields,username:verifiedLogin,ticketId:verifiedTicket,grants:[nativeRh],verifiedNativeRh};
-  const forbidden = {code:"PT403",message:/aplicativos/};
-  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:undefined}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,username:hrLogin}}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,subject:randomUUID()}}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,units:["salto"]}}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,verifiedNativeRh:{...verifiedNativeRh,units:"sorocaba"}}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,grants:[{...nativeRh,role:"colaborador"}]}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,grants:[{...nativeRh,provision:{kind:"new"}}]}),forbidden);
-  const appOutsideHome = {app:"avera",role:"leader",subject:randomUUID(),units:["casal-odonto-sorocaba"]};
-  await assert.rejects(access("create",{...verifiedFields,sectors:["RH","CRC / Comercial"],grants:[nativeRh,appOutsideHome]}),forbidden);
-  await assert.rejects(access("create",{...verifiedFields,branchIds:[known.units[1].id]}),{code:"PT403",message:/unidades/});
-  const externalNativeTicket = await openTicket(company.id,branch.id,randomUUID(),"acesso",verifiedLogin);
-  await approved(externalNativeTicket);
-  await assert.rejects(access("create",{...verifiedFields,companyId:company.id,branchIds:[branch.id],ticketId:externalNativeTicket}),forbidden);
-  const linkedNative = (await access("create",verifiedFields)).user;
-  assert.deepEqual(linkedNative.branchIds,[known.units[0].id]);
-  assert.deepEqual(linkedNative.grants,[{...nativeRh,provision:null}]);
-
-  const verifiedUpdate = await openTicket(pilot,known.units[0].id,randomUUID(),"troca_perfil",verifiedLogin);
-  await approved(verifiedUpdate);
-  const updateFields = {...verifiedFields,ticketId:verifiedUpdate,enabled:true};
-  await assert.rejects(access("update-access",{...updateFields,verifiedNativeRh:undefined}),forbidden);
-  assert.deepEqual((await access("update-access",updateFields)).grants,[{...nativeRh,provision:null}]);
-
-  const verifiedCode = await openTicket(pilot,known.units[0].id,randomUUID(),"ativacao_acesso",verifiedLogin);
-  await approved(verifiedCode);
-  await assert.rejects(access("issue-code",{...codeInput,username:verifiedLogin,ticketId:verifiedCode,verifiedNativeRh}),forbidden);
-  const verifiedDisable = await openTicket(pilot,known.units[0].id,randomUUID(),"desativacao_acesso",verifiedLogin);
-  await approved(verifiedDisable);
-  await assert.rejects(access("update-access",{...updateFields,ticketId:verifiedDisable,enabled:false}),forbidden);
+    grants:[{...hr,subject:randomUUID()}]}),forbidden);
 
   const supportLogin = "ti@ceoclubhub";
   const supportEdit = await openTicket(pilot,null,randomUUID(),"troca_perfil",supportLogin);
   await approved(supportEdit);
+  const narrowSupportEdit = await openTicket(pilot,home.id,randomUUID(),"troca_perfil",supportLogin);
+  await approved(narrowSupportEdit);
   const supportGrant = {app:"central",role:"support",subject:support,units:["salto","sorocaba","mentoria","outra"]};
   const update = {username:supportLogin,ticketId:supportEdit,displayName:"TI",sector:"Suporte",enabled:true,companyId:pilot,
     branchIds:known.units.map(x=>x.id)};
   await assert.rejects(access("update-access",{...update,grants:[{...supportGrant,role:"approver"}]}),{code:"PT403"});
+  await assert.rejects(access("update-access",{...update,ticketId:narrowSupportEdit,branchIds:[home.id],grants:[supportGrant]}),forbidden);
   const kept = await access("update-access",{...update,grants:[supportGrant]});
   assert.equal(kept.isSupport,true);
   assert.equal(kept.companyId,pilot);

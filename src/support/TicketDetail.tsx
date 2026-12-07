@@ -234,7 +234,7 @@ function ConteudoTicket({
           <div><dt>Sistema</dt><dd>{centralSystems[ticket.sistema]}</dd></div>
           {ticket.hub_login_alvo && <div><dt>Usuário do Hub</dt><dd>{ticket.hub_login_alvo}</dd></div>}
           {ticket.hub_company_name && <div><dt>Empresa</dt><dd>{ticket.hub_company_name}</dd></div>}
-          {unidade && <div><dt>Unidade</dt><dd>{unidade}</dd></div>}
+          {unidade && <div><dt>{ticket.sistema === "cc-one" && isAccessCategory(ticket.categoria) ? "Lotação" : "Unidade"}</dt><dd>{unidade}</dd></div>}
           <div><dt>Pedido</dt><dd>{categoriaLabel}</dd></div>
           {equipe && <div><dt>Prioridade</dt><dd>{nomePrioridadeTicket(ticket.prioridade)}</dd></div>}
           {equipe && ticket.responsavel_nome && <div><dt>Responsável</dt><dd>{ticket.responsavel_nome}</dd></div>}

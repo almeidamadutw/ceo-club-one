@@ -45,17 +45,17 @@ const fixedUnits = {central:["salto","sorocaba","mentoria","outra"],mentoria:["m
 const directoryApps = new Set(["avera","nezva","lyvra","sterya","re-human"]);
 const nativeManagers = new Set(["lyvra","mentoria","sterya"]);
 const supportedUnit = value => value === "salto" || value === "sorocaba";
+const legacyBranches = Object.entries(commonUnits).filter(([legacyUnit]) => supportedUnit(legacyUnit))
+  .map(([legacyUnit,name]) => ({id:legacyUnit,name,legacyUnit}));
 const personName = value => value.normalize("NFD").replace(/\p{M}/gu,"").trim().replace(/\s+/gu," ").toLocaleLowerCase("pt-BR");
 const firstName = value => value.trim().split(/\s+/u,1)[0];
 const nativeUnit = (app,value) => app === "avera" || app === "nezva" ? "casal-odonto-" + value : value;
-const mappedUnits = (app,branches) => branches.flatMap(branch => [
-  ...(app === "sterya" ? [] : [nativeUnit(app,branch.legacyUnit)]),
+const branchUnits = (app,branch) => [...new Set([
+  ...(app !== "sterya" && supportedUnit(branch.legacyUnit) ? [nativeUnit(app,branch.legacyUnit)] : []),
   ...(branch.appUnits?.[app] || [])
-]);
-const rhAccess = (app,role) => app === "re-human" && role === "rh";
-const permissionBranches = (app,role,scope) => rhAccess(app,role) ? scope.connectedCompanyBranches : scope.branches;
-const searchBranches = (app,scope) => app === "re-human" && scope.hasAssignment
-  ? scope.connectedCompanyBranches : scope.branches;
+].map(unit => unit.toLowerCase()))];
+const mappedUnits = (app,branches) => branches.flatMap(branch => branchUnits(app,branch));
+const searchBranches = (app,scope) => scope.companyBranches.filter(branch => supportedUnit(branch.legacyUnit) && branchUnits(app,branch).length);
 function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
@@ -68,7 +68,7 @@ function validDirectoryProfile(profile, app) {
 
 function eligibleProfile(profile, app, scope) {
   if (fixedUnits[app]) return profile.units.every(unit => fixedUnits[app].includes(unit));
-  const allowed = mappedUnits(app,permissionBranches(app,profile.role,scope));
+  const allowed = mappedUnits(app,scope.companyBranches);
   return profile.units.every(unit => allowed.includes(unit.toLowerCase()));
 }
 
@@ -87,14 +87,12 @@ function indistinguishable(profile, profiles) {
 }
 
 function profileScopeLabel(profile, app, branches) {
-  const names = profile.units.map(unit => branches.find(branch => mappedUnits(app,[branch]).includes(unit.toLowerCase()))?.name || unitLabel(unit));
-  return (roleNames[profile.role] || profile.role) + " · " + [...new Set(names)].join(", ");
+  const names = (profile.units || []).map(unit => branches.find(branch => branchUnits(app,branch).includes(unit.toLowerCase()))?.name || unitLabel(unit));
+  return [roleNames[profile.role] || profile.role,[...new Set(names)].join(", ")].filter(Boolean).join(" · ");
 }
 
 function linkingBlock(profile, app, profiles, scope) {
-  if (!eligibleProfile(profile,app,scope)) return rhAccess(app,profile.role)
-    ? "O perfil de RH inclui uma unidade que não está conectada a esta empresa."
-    : "Este perfil exige que as unidades dele estejam na lotação do integrante.";
+  if (!eligibleProfile(profile,app,scope)) return "Este perfil inclui uma unidade que não está conectada a esta empresa.";
   if (indistinguishable(profile,profiles)) return "Mais de um cadastro tem o mesmo nome, perfil e unidades.";
   return "";
 }
@@ -297,16 +295,10 @@ export async function showAccess(parent, params) {
     const ids = new Set([...branchChoices.querySelectorAll("input:checked")].map(control => control.value));
     return (selectedCompany()?.units || []).filter(branch => ids.has(branch.id));
   };
-  const lookupScope = () => {
-    const companyBranches = selectedCompany()?.units || [];
-    const assigned = selectedBranches();
-    return {companyId:company.value,companyBranches,hasAssignment:assigned.length > 0,
-      connectedCompanyBranches:companyBranches.filter(branch => supportedUnit(branch.legacyUnit)),
-      branches:assigned.filter(branch => supportedUnit(branch.legacyUnit))};
-  };
+  const lookupScope = () => ({companyId:company.value,companyBranches:selectedCompany()?.units || []});
   const steryaScope = () => ({
     tenantId:selectedCompany()?.appTenants?.sterya,
-    unitIds:mappedUnits("sterya",lookupScope().branches)
+    unitIds:mappedUnits("sterya",lookupScope().companyBranches)
   });
   function setBranches(ids = []) {
     const units = selectedCompany()?.units || [];
@@ -385,7 +377,7 @@ export async function showAccess(parent, params) {
   parent.append(picker.dialog);
   const grantHeading = element("div");
   const availableHelp = element("p","hint");
-  grantHeading.append(element("p","hint","O integrante pode ter apenas a conta do Hub. Se precisar liberar um aplicativo, selecione o perfil e as unidades."),availableHelp);
+  grantHeading.append(element("p","hint","O integrante pode ter apenas a conta do Hub. Para liberar um aplicativo, escolha o perfil e as unidades da empresa que ele acessará naquele sistema."),availableHelp);
   for (const id of Object.keys(applications).sort((a,b)=>alphabetical(applications[a].name,applications[b].name))) {
     const app = applications[id];
     const wrapper = element("div","grant");
@@ -399,35 +391,48 @@ export async function showAccess(parent, params) {
     const selection = {subject:"", name:"", role:"", units:[]};
     const units = input("units",{required:true,maxLength:1500,placeholder:"Unidades separadas por vírgula"});
     const defaultUnits = fixedUnits[id];
+    const hasUnitChoices = directoryApps.has(id) && id !== "sterya";
     const unitChecks = new Map();
     const unitOptions = element("div","unit-options");
+    let renderedUnits = "";
     if (defaultUnits) {
       units.readOnly = true;
       units.value = defaultUnits.join(", ");
       unitOptions.append(element("p","hint",id === "central" ? "A Central atende todas as unidades. Solicitantes consultam apenas seus próprios chamados." : "Este perfil pertence à unidade Mentoria."));
-    } else if (id === "re-human" || id === "avera" || id === "nezva" || id === "lyvra") {
-      units.readOnly = true;
-      for (const city of ["salto","sorocaba"]) {
-        const unit = nativeUnit(id,city);
-        const [field,box] = check(commonUnits[city]);
-        box.onchange = () => {units.value = [...unitChecks].filter(([,box]) => box.checked).map(([unit])=>unit).join(", "); validateUnits();};
-        unitChecks.set(unit,box);
+    } else if (hasUnitChoices) units.readOnly = true;
+    function syncChecks() {
+      const assigned = splitUnits(units.value).map(unit=>unit.toLowerCase());
+      for (const {box,aliases} of unitChecks.values()) box.checked = aliases.some(unit => assigned.includes(unit));
+    }
+    function renderUnitChoices(branches) {
+      const choices = branches.map(branch => ({id:branch.id,name:branch.name,aliases:branchUnits(id,branch)}))
+        .filter(choice => choice.aliases.length);
+      const rendered = JSON.stringify(choices);
+      if (rendered === renderedUnits) return;
+      renderedUnits = rendered;
+      unitChecks.clear();
+      unitOptions.replaceChildren();
+      for (const {id:branchId,name,aliases} of choices) {
+        const [field,box] = check(name);
+        unitChecks.set(branchId,{box,aliases});
+        box.onchange = () => {
+          const assigned = splitUnits(units.value);
+          units.value = [...unitChecks.values()].filter(choice => choice.box.checked).map(choice =>
+            assigned.find(unit => choice.aliases.includes(unit.toLowerCase())) || choice.aliases[0]).join(", ");
+          validateUnits();
+        };
         unitOptions.append(field);
       }
-    }
-    function syncChecks() {
-      const assigned = units.value.split(",").map(x=>x.trim());
-      for (const [unit,box] of unitChecks) box.checked = assigned.includes(unit);
+      syncChecks();
     }
     const validateUnits = () => {
       const assigned = splitUnits(units.value);
       const onlyOne = mode.value === "new" && ((id === "re-human" && role.value === "colaborador") || (id === "avera" && role.value === "member"));
-      const available = mappedUnits(id,permissionBranches(id,role.value,lookupScope()));
-      const outside = !mode.dataset.saved && mode.value === "new" && unitChecks.size && !assigned.every(unit => available.includes(unit));
+      const available = mappedUnits(id,lookupScope().companyBranches);
+      const outside = Boolean(company.value) && mode.value === "new" && hasUnitChoices && !assigned.every(unit => available.includes(unit.toLowerCase()));
       const cpeOutside = id === "sterya" && !mode.dataset.saved && mode.value === "new" &&
         !assigned.every(unit => steryaScope().unitIds.includes(unit));
-      const message = outside && rhAccess(id,role.value) ? "Selecione unidades conectadas ao RE-HUMAN da empresa."
-        : outside || cpeOutside ? "Selecione apenas as unidades de lotação deste integrante."
+      const message = outside || cpeOutside ? "Selecione as unidades da empresa conectadas a este aplicativo."
         : onlyOne && assigned.length !== 1 ? "Selecione uma única unidade para este perfil." : "";
       units.setCustomValidity(message);
       return message;
@@ -436,9 +441,6 @@ export async function showAccess(parent, params) {
     const picked = element("p","hint");
     const grantFields = element("div","fields");
     grantFields.append(label("Perfil de acesso",role),label("Unidades liberadas",units));
-    const rhScopeHint = id === "re-human"
-      ? element("p","hint","O RH pode atender outras unidades da mesma empresa. A lotação é definida acima.") : null;
-    if (rhScopeHint) unitOptions.append(rhScopeHint);
     const existingFields = element("div","grant-details");
     const pick = button("Selecionar perfil pelo nome");
     const later = button(id === "central" ? "Continuar sem perfil da Central" : "Vincular este aplicativo depois");
@@ -490,20 +492,18 @@ export async function showAccess(parent, params) {
       later.disabled = !linked || isNew || later.hidden;
       const showScope = isNew || Boolean(selection.subject);
       grantFields.hidden = unitOptions.hidden = !showScope;
-      const lockScope = !linked || !showScope || (!isNew && Boolean(selection.name));
+      const lockScope = !linked || !showScope || (!isNew && Boolean(selection.subject));
       role.disabled = units.disabled = lockScope;
-      const mapped = new Set(mappedUnits(id,permissionBranches(id,role.value,lookupScope())));
-      if (rhScopeHint) {
-        rhScopeHint.hidden = !rhAccess(id,role.value);
+      if (hasUnitChoices) {
+        const branches = lookupScope().companyBranches;
+        renderUnitChoices(!company.value && mode.dataset.saved ? legacyBranches : branches);
         if (isNew && !mode.dataset.saved) {
-          units.value = splitUnits(units.value).filter(unit => mapped.has(unit)).join(", ");
+          const mapped = mappedUnits(id,branches);
+          units.value = splitUnits(units.value).filter(unit => mapped.includes(unit.toLowerCase())).join(", ");
           syncChecks();
         }
       }
-      unitChecks.forEach((box,unit) => {
-        box.disabled = lockScope || (!mode.dataset.saved && !mapped.has(unit));
-        box.parentElement.hidden = !mode.dataset.saved && !mapped.has(unit);
-      });
+      unitChecks.forEach(({box}) => {box.disabled = lockScope;});
       for (const opt of role.options) {
         opt.disabled = isNew && ((id === "central" && opt.value !== "" && opt.value !== "requester") || (id === "mentoria" && opt.value === "suporte"));
       }
@@ -539,8 +539,8 @@ export async function showAccess(parent, params) {
     rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,validateUnits,mode,area,tenant,lab,searchFailed:false});
   }
   const appAllowed = (sectors,id,row) => sectorsAllow(sectors,id) &&
-    (Boolean(row.mode.dataset.saved) || (id === "sterya"
-      ? Boolean(steryaScope().tenantId && steryaScope().unitIds.length) : searchBranches(id,lookupScope()).length > 0));
+    (Boolean(row.mode.dataset.saved) || (id === "sterya" ? Boolean(steryaScope().tenantId && steryaScope().unitIds.length)
+      : fixedUnits[id] ? searchBranches(id,lookupScope()).length > 0 : mappedUnits(id,lookupScope().companyBranches).length > 0));
   const applySectors = () => {
     additional.hidden = !sector.value;
     centralOptions.hidden = !sector.value;
@@ -554,8 +554,8 @@ export async function showAccess(parent, params) {
       row.wrapper.hidden = !allowed;
       row.update();
     }
-    availableHelp.textContent = !lookupScope().branches.length
-      ? "As unidades selecionadas ainda não estão vinculadas aos aplicativos. Você pode criar o acesso ao Hub."
+    availableHelp.textContent = company.value && ![...rows.entries()].some(([id,row]) => appAllowed(selected,id,row))
+      ? "Os setores escolhidos estão disponíveis para o Hub. As conexões com aplicativos dependem das unidades da empresa."
       : "";
   };
   choices.addEventListener("change",discardUnverifiedLinks);
@@ -717,24 +717,18 @@ export async function showAccess(parent, params) {
     const account = users.get(activeUsername);
     const sectors = selectedSectors();
     const selection = requested ?? [...rows].filter(([id,row]) => appAllowed(sectors,id,row) && row.toggle.checked)
-      .map(([app,row]) => ({app,role:row.role.value,units:splitUnits(row.units.value),
-        subject:row.mode.value === "existing" ? row.selection.subject : ""}));
+      .map(([app,row]) => ({app,role:row.role.value,units:splitUnits(row.units.value)}));
     const companyId = company.value || account?.companyId;
     const branchIds = [...new Set([
       ...(company.value ? selectedBranches().map(branch => branch.id) : []),
       ...(account?.companyId === companyId ? account?.branchIds || [] : [])
     ])];
     const allGrants = [...(account?.grants || []), ...(formMode === "code" ? [] : selection)];
-    const scope = accessTicketScope(allGrants);
-    const companyUnits = companies.find(item => item.id === companyId)?.units || [];
-    const otherRhUnits = mappedUnits("re-human",companyUnits.filter(unit => supportedUnit(unit.legacyUnit) && !branchIds.includes(unit.id)));
-    const rhOutside = allGrants.some(grant => rhAccess(grant.app,grant.role) && grant.units.some(unit => otherRhUnits.includes(unit.toLowerCase())));
-    const canVerifyRh = rhOutside && formMode !== "code" && enabled.checked && selection.some(grant =>
-      rhAccess(grant.app,grant.role) && !grant.provision && uuid.test(grant.subject || ""));
-    const companyWide = (rhOutside && (!canVerifyRh || Boolean(previous))) ||
-      allGrants.some(grant => grant.app === "mentoria" || (grant.app === "central" && grant.role === "support"));
+    const scope = companyId ? "" : accessTicketScope(allGrants);
+    const companyWide = allGrants.some(grant => (grant.app === "central" && grant.role !== "requester") ||
+      (grant.app === "mentoria" && grant.role === "suporte"));
     return {mode:formMode, activated:account?.activated, enabled:enabled.checked,
-      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous, companyId, branchIds, companyWide,rhOutside,canVerifyRh};
+      scope:scope || (!companyId && previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous, companyId, branchIds, companyWide};
   }
 
   function ticketScopeName(context) {
@@ -750,8 +744,7 @@ export async function showAccess(parent, params) {
   function updateTicketHelp() {
     const context = ticketContext();
     const description = ticketScopeName(context);
-    scopeHelp.textContent = (description ? "Abrangência do chamado: " + description + ". " : "") +
-      (context.canVerifyRh ? "Ao salvar, o Hub confere se o perfil de RH e suas unidades já pertencem a este login. " : "");
+    scopeHelp.textContent = description ? "Abrangência do chamado: " + description + ". " : "";
     newTicket.href = accessTicketHref(context);
   }
   form.addEventListener("input", updateTicketHelp);
@@ -859,7 +852,7 @@ export async function showAccess(parent, params) {
     const system = systemFilter.value;
     const matchesUnit = account => {
       if (!branchFilter.value) return true;
-      if (system !== "re-human") return (account.branchIds || []).includes(branchFilter.value);
+      if (!system || system === "cc-one") return (account.branchIds || []).includes(branchFilter.value);
       const company = companies.find(item => item.id === account.companyId);
       const branch = company?.units.find(unit => unit.id === branchFilter.value);
       if (!branch) return false;
@@ -892,9 +885,7 @@ export async function showAccess(parent, params) {
       for (const grant of account.grants || []) {
         const app = applications[grant.app]?.name;
         if (!app) continue;
-        const role = roleNames[grant.role] || grant.role;
-        const scope = (grant.units || []).map(unitLabel).join(", ");
-        permissions.append(element("p","access-grant",app + " · " + role + (scope ? " · " + scope : "")));
+        permissions.append(element("p","access-grant",app + " · " + profileScopeLabel(grant,grant.app,employer?.units || [])));
       }
       if (!permissions.children.length) permissions.append(element("small","hint","Sem aplicativos liberados."));
 
@@ -1068,8 +1059,7 @@ export async function showAccess(parent, params) {
     } catch (error) {
       const context = error.status === 403 ? ticketContext(body.grants,body.ticketId) : null;
       if (context && (["O chamado deve abranger todas as unidades deste acesso.",
-        "Use um chamado aprovado para a empresa deste acesso."].includes(error.message) ||
-        (context.rhOutside && error.message === "Os aplicativos precisam estar habilitados para as unidades aprovadas neste chamado."))) {
+        "Use um chamado aprovado para a empresa deste acesso."].includes(error.message))) {
         const scope = ticketScopeName(context);
         notice(status,"O chamado aprovado tem outra abrangência. Para este acesso, selecione “" + scope + "” e use o novo protocolo após a aprovação. ");
         const retry = link(accessTicketHref(context), "Abrir chamado com a abrangência correta");

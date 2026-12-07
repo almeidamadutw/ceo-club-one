@@ -159,7 +159,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
     if (sending) return;
     setError("");
     if (!scopeReady) {
-      setError(access ? "Selecione a empresa e a unidade para a qual deseja solicitar acesso." : "Selecione a unidade desta empresa.");
+      setError(access ? "Selecione a empresa e a unidade de lotação do integrante." : "Selecione a unidade desta empresa.");
       return;
     }
     const values = new FormData(event.currentTarget);
@@ -214,13 +214,14 @@ function FormCard({ initial, guest, onSend, onClose }: {
             onChange={(companyId) => setCompanySelection({ companyId, branchId: "" })}
             options={Object.fromEntries(companies?.map(({id, name}) => [id, name]) ?? [])}
             placeholder={access ? "Selecione" : "Sem empresa selecionada"} required={access} disabled={!companies?.length} alphabetical />
-          {useCompanyScope ? <SelectField label={access ? "Unidade do acesso" : "Unidade"} name="branchId"
+          {useCompanyScope ? <SelectField label={access ? "Unidade de lotação" : "Unidade"} name="branchId"
             value={Object.hasOwn(branches, selection.branchId) ? selection.branchId : ""}
             onChange={(branchId) => setCompanySelection({ companyId: selection.companyId, branchId })}
             options={branches} placeholder="Selecione" required disabled={!selectedCompany || (access && !selectedCompany.units.length)} />
             : <SelectField label="Unidade" name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
               options={unitOptions} placeholder="Selecione" required alphabetical />}
         </div>
+        {access && <p className={styles.hint}>O suporte define as unidades de cada aplicativo no cadastro do integrante.</p>}
         {directoryError ? <p className={styles.error} role="alert">Não foi possível carregar empresas e unidades. {" "}
           <button className={styles.textButton} type="button" onClick={() => { setDirectoryError(false); setDirectoryAttempt((value) => value + 1); }}>Tentar novamente</button>
         </p> : companies === null ? <p className={styles.hint} role="status">Carregando empresas e unidades…</p>

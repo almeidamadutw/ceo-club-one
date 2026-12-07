@@ -1,7 +1,7 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
-const { directoryAvailability, findProfiles, steryaAccessCatalog, verifyExistingRhIdentity } = require("../lib/hub-directory");
+const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
 const { accountCompany, companyAdmin, companyDirectory, verifyDirectoryBranch } = require("../lib/hub-companies");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
@@ -200,15 +200,11 @@ module.exports = async function hub(req, res) {
     const ticketId = protocol ? "CC-" + protocol[1].toUpperCase() : reference;
     const data = { sessionHash: session, ticketId, username: username(body.username) };
     if (action !== "issue-code") Object.assign(data, accountFields(body), accountCompany(body));
-    if (action === "update-access" && typeof body.enabled !== "boolean") reject(400, "Confira a situação da conta.");
-    if (action !== "update-access" && body.identityConfirmed !== true) reject(400, "Confirme a identidade antes de emitir o código.");
-    if (data.companyId && body.enabled !== false) {
-      const verified = await verifyExistingRhIdentity(session, data.username, data.grants).catch(() => null);
-      if (verified) data.verifiedNativeRh = verified;
-    }
     if (action === "update-access") {
+      if (typeof body.enabled !== "boolean") reject(400, "Confira a situação da conta.");
       return res.json({ user: await rpc(action, { ...data, enabled: body.enabled }) });
     }
+    if (body.identityConfirmed !== true) reject(400, "Confirme a identidade antes de emitir o código.");
     const purpose = action === "create" ? "activate" : body.purpose;
     if (!["activate", "reset"].includes(purpose)) reject(400, "Finalidade de código inválida.");
     const code = newCode();
