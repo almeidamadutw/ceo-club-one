@@ -97,4 +97,6 @@ test("Vercel integration credentials and origins are scoped to the Hub project a
   await rpc("session",{});
   assert.equal(calls.at(-1).url,"https://test-db.example.test/rest/v1/rpc/hub_auth_operation");
   assert.equal(calls.at(-1).opts.headers.apikey,"test-only-explicit");
+  global.fetch = async () => new Response(null, { status: 204 });
+  assert.equal(await rpc("session", {}), null);
 });
