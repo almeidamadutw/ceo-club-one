@@ -15,13 +15,14 @@ const shortTicket = /^CC-?([\da-f]{8})$/i;
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
 const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos", "aprovacoes"];
 function withAvailability(account, configs) {
-  return { ...account, grants: account.grants.map(grant => ({
-    ...grant, ready: configs.has(grant.app), origin: configs.get(grant.app)?.start.origin || null
-  })) };
+  return { ...account, grants: account.grants.map(grant => {
+    const config = configs.get(grant.app);
+    return { ...grant, ready: config?.ready === true, origin: config?.ready ? config.start.origin : null };
+  }) };
 }
-function destination(app, configs) {
+function destination(app, action, configs) {
   const config = configs.get(app);
-  if (!config) reject(503, "Este aplicativo ainda está em integração com o Hub.");
+  if (!config || (action === "launch" && !config.ready)) reject(503, "Este aplicativo ainda está em integração com o Hub.");
   return config;
 }
 function safeRedirect(res, url) {
@@ -78,7 +79,7 @@ module.exports = async function hub(req, res) {
     const configs = configuredApps();
     if (isAppCall) {
       const app = body.app;
-      checkAppAuth(req, configs.get(app));
+      await checkAppAuth(req, app, configs.get(app));
       if (action === "introspect") {
         if (!opaquePattern.test(body.token || "")) reject(401, "Sessão de aplicativo inválida.");
         return res.json(await rpc("introspect", { app, tokenHash: digest(body.token) }));
@@ -143,7 +144,7 @@ module.exports = async function hub(req, res) {
         }
       }
       if (!user.grants.some(grant => grant.app === app)) reject(403, "Seu setor não tem acesso a este aplicativo.");
-      const config = destination(app, configs);
+      const config = destination(app, action, configs);
       if (action === "launch") return safeRedirect(res, launchTarget(config, app, url, user));
       const code = opaque();
       await rpc("authorize", { sessionHash: session, app, challenge, codeHash: digest(code) });
