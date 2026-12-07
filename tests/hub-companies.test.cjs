@@ -88,6 +88,7 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await db.exec(migration("20261207144431_hub_company_access_scope"));
   await db.exec(migration("20261207144305_hub_company_directory"));
   await db.exec(migration("20261207144431_hub_company_access_scope"));
+  await db.exec(migration("20261207172408_hub_rh_assignment_scope"));
 
 
   const [known] = await directory();
@@ -160,6 +161,36 @@ test("company onboarding scopes tickets and accounts without exposing private da
   const pilotFields = {...create,username:"colaborador@ceoclubhub",ticketId:pilotCreate,companyId:pilot,branchIds:[known.units[0].id]};
   await assert.rejects(access("create",{...pilotFields,grants:[{...member,units:["sorocaba"]}]}),{code:"PT403",message:/aplicativos/});
   assert.equal((await access("create",{...pilotFields,grants:[member]})).user.grants[0].units[0],"salto");
+
+  const hrLogin = "rh-teste@ceoclubhub";
+  const narrow = await openTicket(pilot,known.units[0].id,randomUUID(),"acesso",hrLogin);
+  const broad = await openTicket(pilot,null,randomUUID(),"acesso",hrLogin);
+  await approved(narrow);
+  await approved(broad);
+  const hr = {app:"re-human",role:"rh",units:["salto","sorocaba"],subject:randomUUID()};
+  const hrFields = {...pilotFields,username:hrLogin,grants:[hr]};
+  await assert.rejects(access("create",{...hrFields,ticketId:narrow}),{code:"PT403",message:/aplicativos/});
+  await assert.rejects(access("create",{...hrFields,ticketId:broad,grants:[{...hr,units:["outra"]}]}),{code:"PT403",message:/aplicativos/});
+  await assert.rejects(access("create",{...hrFields,ticketId:broad,grants:[{
+    ...hr,role:"colaborador",units:["sorocaba"],
+  }]}),{code:"PT403",message:/aplicativos/});
+  const linked = (await access("create",{...hrFields,ticketId:broad})).user;
+  assert.deepEqual(linked.branchIds,[known.units[0].id]);
+  assert.deepEqual(linked.grants,[{...hr,provision:null}]);
+
+  const narrowCode = await openTicket(pilot,known.units[0].id,randomUUID(),"ativacao_acesso",hrLogin);
+  const broadCode = await openTicket(pilot,null,randomUUID(),"ativacao_acesso",hrLogin);
+  await approved(narrowCode);
+  await approved(broadCode);
+  const codeInput = {username:hrLogin,purpose:"activate",identityConfirmed:true,codeHash:hash()};
+  await assert.rejects(access("issue-code",{...codeInput,ticketId:narrowCode}),{code:"PT403",message:/aplicativos/});
+  assert.equal((await access("issue-code",{...codeInput,ticketId:broadCode})).user.id,linked.id);
+
+  const externalLogin = "rh-externo@ceoclubhub";
+  const external = await openTicket(company.id,null,randomUUID(),"acesso",externalLogin);
+  await approved(external);
+  await assert.rejects(access("create",{...create,username:externalLogin,ticketId:external,
+    grants:[{...hr,subject:randomUUID()}]}),{code:"PT403",message:/aplicativos/});
 
   const supportLogin = "ti@ceoclubhub";
   const supportEdit = await openTicket(pilot,null,randomUUID(),"troca_perfil",supportLogin);
