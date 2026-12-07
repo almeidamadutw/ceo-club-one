@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import CentralSupport from "./CentralSupport";
-import { isTicketId, parseCategory, parseSystem, parseUnit } from "./definitions";
+import { isAccessCategory, isTicketId, parseCategory, parseSystem, parseUnit, ticketReference } from "./definitions";
 
 type Options = {
   isSignedIn: boolean;
@@ -11,13 +11,20 @@ type Options = {
 
 export function mountCentralSupport(container: Element, params: URLSearchParams, options: Options) {
   const ticket = params.get("ticket");
+  const system = parseSystem(params.get("sistema"));
+  const category = parseCategory(params.get("categoria"));
+  const hubAccess = options.newTicket && system === "cc-one" && isAccessCategory(category);
+  const username = hubAccess ? params.get("usuario") ?? "" : "";
+  const reference = hubAccess ? params.get("referencia") ?? "" : "";
   createRoot(container).render(<CentralSupport
-    initialSystem={parseSystem(params.get("sistema"))}
+    initialSystem={system}
     initialUnit={parseUnit(params.get("unidade"))}
-    initialCategory={parseCategory(params.get("categoria"))}
+    initialCategory={category}
     initialTicket={isTicketId(ticket) ? ticket : undefined}
     initialOpen={options.newTicket === true}
     initialTab={options.view ?? "chamados"}
+    initialHubLogin={/^[a-z0-9][a-z0-9._-]{0,47}@ceoclubhub$/.test(username) ? username : undefined}
+    previousAccessTicket={isTicketId(reference) ? ticketReference(reference) : /^CC-[0-9A-F]{8}$/.test(reference) ? reference : undefined}
     initialSearch={(params.get("busca") ?? params.get("usuario") ?? "").slice(0, 100)}
     isSignedIn={options.isSignedIn}
     loginHref={options.loginHref}

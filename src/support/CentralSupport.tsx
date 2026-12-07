@@ -32,6 +32,8 @@ export type Initial = {
   isSignedIn: boolean;
   initialTab: Tab;
   initialSearch?: string;
+  initialHubLogin?: string;
+  previousAccessTicket?: string;
 };
 type View = { role: CentralRole; approverConfigured: boolean; tickets: CentralTicketSummary[]; nextPage: number | null };
 type Filters = { busca: string; sistema: string; unidade: string; categoria: string; etapa: string; prioridade: string; identidade: string };
@@ -100,10 +102,11 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const Heading = initial.initialOpen ? "h1" : "h2";
   const access = isAccessCategory(category);
+  const hubAccess = origin === "cc-one" && access;
   const login = access && (origin === "mentoria" || origin === "lyrva" || origin === "sterya") ? nativeLogins[origin] : null;
   const clinicUnits = { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba };
   const unitOptions: Record<string, string> = origin === "mentoria" && access ? { mentoria: centralUnits.mentoria }
-    : origin === "cc-one" && access ? { ...clinicUnits, mentoria: "Hub · todas as unidades" }
+    : hubAccess ? { ...clinicUnits, mentoria: "Hub · todas as unidades" }
     : origin === "lyrva" && access ? { ...clinicUnits, outra: "Salto e Sorocaba" }
     : origin === "sterya" ? clinicUnits : centralUnits;
   const selectedUnit = origin === "mentoria" && access ? "mentoria" : Object.hasOwn(unitOptions, unit) ? unit : "";
@@ -149,22 +152,26 @@ function FormCard({ initial, guest, onSend, onClose }: {
           if (value === "mentoria") setUnit("mentoria");
           else if (unit === "mentoria") setUnit("");
         }} options={centralSystems} placeholder="Selecione" required alphabetical />
-        <SelectField label="Unidade" name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
+        <SelectField label={hubAccess ? "Abrangência do acesso" : "Unidade"} name="unidade" value={selectedUnit} onChange={(value) => setUnit(value as CentralUnit)}
           options={unitOptions} placeholder="Selecione" required alphabetical />
       </div>
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
         options={centralCategories} placeholder="Selecione" required alphabetical />
-      {origin === "cc-one" && isAccessCategory(category) && <label className={styles.field}>
-        <span>Usuário do Hub para este pedido</span>
-        <input name="hub_login_alvo" autoComplete="off" autoCapitalize="none" spellCheck={false}
-          placeholder="nome@ceoclubhub" maxLength={58} required />
-      </label>}
+      {hubAccess && <>
+        <p className={styles.hint}>Use “Hub · todas as unidades” quando a conta já tiver ou precisar de acesso em mais de uma unidade.</p>
+        <label className={styles.field}>
+          <span>Usuário do Hub para este pedido</span>
+          <input name="hub_login_alvo" autoComplete="off" autoCapitalize="none" spellCheck={false}
+            placeholder="nome@ceoclubhub" defaultValue={initial.initialHubLogin} maxLength={58} required />
+        </label>
+      </>}
       {login && <label className={styles.field}><span>{login.label}</span>
         <input name="login_alvo" autoCapitalize="none" autoComplete="username" spellCheck={false} placeholder={login.example} maxLength={84} required />
       </label>}
       <label className={styles.field}><span>Assunto</span><input name="assunto" required minLength={3} maxLength={160}
         placeholder={category && isAccessCategory(category) ? "Ex. Ativar acesso ao Finance" : "Ex. Ajustar relatório de acompanhamento"} /></label>
       <label className={styles.field}><span>Descrição</span><textarea name="mensagem" rows={4} required minLength={5} maxLength={5000}
+        defaultValue={initial.previousAccessTicket ? `Pedido referente ao chamado ${initial.previousAccessTicket}.\n\n` : undefined}
         placeholder={category && isAccessCategory(category) ? "Informe o login ou a pessoa que precisa de acesso e o que deve ser alterado." : "Explique o que aconteceu ou o que você gostaria de mudar."} /></label>
       <div hidden aria-hidden="true"><input name="confirmacao" tabIndex={-1} autoComplete="off" /></div>
       <p className={styles.hint}>Evite incluir senhas, códigos de acesso ou dados de pacientes.</p>

@@ -109,6 +109,7 @@ function ConteudoTicket({
   const adminLink = "/suporte/?" + new URLSearchParams({
     aba: "gerenciar-acessos", sistema: ticket.sistema === "lyrva" ? "lyvra" : ticket.sistema,
     unidade: ticket.unidade ?? "", ticket: ticket.id,
+    ...(ticket.sistema === "cc-one" && ticket.hub_login_alvo ? { usuario: ticket.hub_login_alvo } : {}),
   });
   const integrationLink = "/suporte/?" + new URLSearchParams({
     aba: "integracoes", sistema: "sterya", unidade: ticket.unidade ?? "", ticket: ticket.id,

@@ -1,4 +1,5 @@
 import {accountSectors, api, applications, canonicalUsername, element, link, normalizeTicket, notice, uuid} from "./hub-common.js";
+import {accessTicketHref, accessTicketScope} from "./hub-access-ticket.js";
 
 const sectorApps = {
   "Administrativo / Clínico":["nezva"], "CRC / Comercial":["avera"], "Direção":null,
@@ -466,7 +467,12 @@ export async function showAccess(parent, params, central) {
   const ticketHelp = element("p","hint");
   ticketHelp.id = "formato-protocolo";
   approvedTicket.setAttribute("aria-describedby",ticketHelp.id);
-  ticketHelp.append(document.createTextNode("Use o protocolo de um chamado aprovado e em execução. Pode ser CC-A1B2C3D4, CCA1B2C3D4 ou o UUID completo. "),link("/suporte/?aba=pedidos-de-acesso","Consultar chamados"),document.createTextNode(" · "),link("/suporte/?novo=1&sistema=cc-one&categoria=acesso","Abrir chamado de acesso"));
+  const scopeHelp = element("span", "");
+  const newTicket = link("/suporte/?novo=1&sistema=cc-one&categoria=acesso", "Abrir chamado para este acesso");
+  newTicket.target = "_blank";
+  newTicket.rel = "noopener noreferrer";
+  ticketHelp.append(document.createTextNode("Use o protocolo CC de um chamado aprovado e em execução. "),
+    scopeHelp, link("/suporte/?aba=pedidos-de-acesso", "Consultar chamados"), document.createTextNode(" · "), newTicket);
   const [identityLabel,identity] = check("Confirmei a identidade da pessoa titular da conta.");
   const save = button("Criar acesso e gerar código","primary");
   save.type = "submit";
@@ -493,6 +499,26 @@ export async function showAccess(parent, params, central) {
   let activeUsername = "";
   let formMode = "create";
   let busy = false;
+
+  function ticketContext(requested, previous) {
+    const account = users.get(activeUsername);
+    const sectors = selectedSectors();
+    const selection = requested ?? [...rows].filter(([id,row]) => sectorsAllow(sectors,id) && row.toggle.checked)
+      .map(([app,row]) => ({app,units:splitUnits(row.units.value)}));
+    const scope = accessTicketScope([...(account?.grants || []), ...(formMode === "code" ? [] : selection)]);
+    return {mode:formMode, activated:account?.activated, enabled:enabled.checked,
+      scope:scope || (previous ? "mentoria" : ""), username:canonicalUsername(username.value), previous};
+  }
+
+  function updateTicketHelp() {
+    const context = ticketContext();
+    scopeHelp.textContent = context.scope === "mentoria" ? "Para este acesso, selecione “Hub · todas as unidades” no chamado. "
+      : context.scope ? "Unidade do chamado: " + unitLabel(context.scope) + ". " : "";
+    newTicket.href = accessTicketHref(context);
+  }
+  form.addEventListener("input", updateTicketHelp);
+  form.addEventListener("change", updateTicketHelp);
+  newTicket.onclick = updateTicketHelp;
 
   function openForm(target, mode) {
     if (busy) return;
@@ -590,6 +616,7 @@ export async function showAccess(parent, params, central) {
       row.update();
     }
     applySectors();
+    updateTicketHelp();
     renderRoster();
   }
   async function refresh(target, mode = "edit") {
@@ -599,7 +626,10 @@ export async function showAccess(parent, params, central) {
     activeUsername = users.has(target) ? target : "";
     formMode = activeUsername ? mode : "create";
     loadAccount();
-    if (target && !activeUsername) username.value = target.replace(/@ceoclubhub$/i,"");
+    if (target && !activeUsername) {
+      username.value = target.replace(/@ceoclubhub$/i,"");
+      updateTicketHelp();
+    }
   }
   function showCode(response) {
     result.replaceChildren(element("strong","","Código de uso único"),element("output","",response.code));
@@ -664,7 +694,19 @@ export async function showAccess(parent, params, central) {
       else notice(status,"Acessos atualizados.",true);
       approvedTicket.value = "";
       identity.checked = false;
-    } catch (error) { notice(status,error.message); }
+    } catch (error) {
+      if (error.status === 403 && error.message === "O chamado deve abranger todas as unidades deste acesso.") {
+        const context = ticketContext(body.grants, body.ticketId);
+        const scope = context.scope === "mentoria" ? "Hub · todas as unidades" : unitLabel(context.scope);
+        notice(status,"O chamado aprovado tem outra abrangência. Para este acesso, selecione “" + scope + "” e use o novo protocolo após a aprovação. ");
+        const retry = link(accessTicketHref(context), "Abrir chamado com a abrangência correta");
+        retry.target = newTicket.target;
+        retry.rel = newTicket.rel;
+        status.append(retry);
+        status.tabIndex = -1;
+        status.focus();
+      } else notice(status,error.message);
+    }
     finally { form.inert = roster.inert = false; busy = false; }
   }
   form.onsubmit = event => {
