@@ -39,7 +39,7 @@ Para um cadastro existente, o suporte vincula o perfil atual. O servidor envia `
 
 Execute `npm ci && npm test` para testar o endpoint e a migração com uma instância PostgreSQL em memória. Os testes usam uma aprovação de chamado simulada e exercitam as transações reais de senha, vínculo e sessão.
 
-Para vincular um perfil existente, escolha o aplicativo e use a busca pelo nome. O formulário mostra o papel e as unidades do perfil selecionado. O Hub guarda o identificador do cadastro existente para reaproveitar suas permissões e histórico. Use **Novo perfil neste aplicativo** quando a pessoa ainda não tiver cadastro no sistema.
+Para vincular um perfil existente, selecione a empresa, as unidades e o setor e use **Buscar perfil pelo primeiro nome**. Confira o nome completo, o aplicativo, o papel e as unidades antes de vincular. O Hub guarda o identificador do cadastro existente para reaproveitar suas permissões e histórico. Use **Novo perfil neste aplicativo** quando a pessoa ainda não tiver cadastro no sistema.
 
 Os scripts em `supabase/legacy-directory` instalam somente a consulta de perfis nos bancos próprios do AVERA/NEZVA, LYVRA, STERYA e RE-HUMAN. Registre um token independente por aplicativo, guarde o SHA-256 do token no banco de origem e o token correspondente no Vault da Central. A conexão no Hub referencia o segredo e a chave publicável do projeto de origem. A consulta exige uma sessão ativa do suporte do Hub e retorna somente nome, identificador, papel e unidades. A Central e a Mentoria pesquisam diretamente no banco da Central. O status do diretório independe da configuração que libera o login único em cada sistema.
 

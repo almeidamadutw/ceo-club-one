@@ -46,6 +46,7 @@ const directoryApps = new Set(["avera","nezva","lyvra","sterya","re-human"]);
 const nativeManagers = new Set(["lyvra","mentoria","sterya"]);
 const supportedUnit = value => value === "salto" || value === "sorocaba";
 const personName = value => value.normalize("NFD").replace(/\p{M}/gu,"").trim().replace(/\s+/gu," ").toLocaleLowerCase("pt-BR");
+const firstName = value => value.trim().split(/\s+/u,1)[0];
 const nativeUnit = (app,value) => app === "avera" || app === "nezva" ? "casal-odonto-" + value : value;
 const mappedUnits = (app,branches) => branches.flatMap(branch => [
   ...(app === "sterya" ? [] : [nativeUnit(app,branch.legacyUnit)]),
@@ -55,13 +56,41 @@ function unitLabel(unit) {
   return commonUnits[unit.replace(/^casal-odonto-/,"")] || unit;
 }
 
-function eligibleProfile(profile, app, name, branches) {
-  if (!uuid.test(profile?.subject || "") || typeof profile.name !== "string" || personName(profile.name) !== personName(name) ||
-      !applications[app].roles.includes(profile.role) || !Array.isArray(profile.units) || !profile.units.length ||
-      !profile.units.every(unit => typeof unit === "string" && unit.trim())) return false;
+function validDirectoryProfile(profile, app) {
+  return uuid.test(profile?.subject || "") && typeof profile.name === "string" && Boolean(profile.name.trim()) &&
+    applications[app].roles.includes(profile.role) && Array.isArray(profile.units) && profile.units.length > 0 &&
+    profile.units.every(unit => typeof unit === "string" && unit.trim());
+}
+
+function eligibleProfile(profile, app, branches) {
   if (fixedUnits[app]) return profile.units.every(unit => fixedUnits[app].includes(unit));
-  const allowed = new Set(mappedUnits(app,branches));
-  return profile.units.every(unit => allowed.has(unit.toLowerCase()));
+  const allowed = mappedUnits(app,branches);
+  return profile.units.every(unit => allowed.includes(unit.toLowerCase()));
+}
+
+function matchedProfiles(profiles, app, query, fullName) {
+  const term = personName(query);
+  const exact = personName(fullName);
+  const matches = profiles.filter(profile => validDirectoryProfile(profile,app) && personName(profile.name).startsWith(term));
+  return [...new Map(matches.map(profile => [profile.subject,profile])).values()].sort((a,b) =>
+    Number(personName(b.name) === exact) - Number(personName(a.name) === exact) || alphabetical(a.name,b.name));
+}
+
+function indistinguishable(profile, profiles) {
+  const sameUnits = item => [...new Set(item.units)].sort().join(",");
+  return profiles.some(other => other.subject !== profile.subject && personName(other.name) === personName(profile.name) &&
+    other.role === profile.role && sameUnits(other) === sameUnits(profile));
+}
+
+function profileScopeLabel(profile, app, branches) {
+  const names = profile.units.map(unit => branches.find(branch => mappedUnits(app,[branch]).includes(unit.toLowerCase()))?.name || unitLabel(unit));
+  return (roleNames[profile.role] || profile.role) + " · " + [...new Set(names)].join(", ");
+}
+
+function linkingBlock(profile, app, profiles, branches) {
+  if (!eligibleProfile(profile,app,branches)) return "Selecione todas as unidades deste perfil no cadastro para vinculá-lo.";
+  if (indistinguishable(profile,profiles)) return "Mais de um cadastro tem o mesmo nome, perfil e unidades.";
+  return "";
 }
 
 function steryaCatalog(tenant, lab, units, render, scope) {
@@ -129,11 +158,11 @@ function makePicker(onSelected, onUnavailable, usesDirectory, lookupScope) {
   header.append(title,close);
   const form = element("form","form-stack");
   const units = select("unidade",[]);
-  const search = input("busca",{type:"search",readOnly:true,placeholder:"Nome do colaborador"});
+  const search = input("busca",{type:"search",maxLength:80,placeholder:"Ex. Flávia"});
   const controls = element("div","fields");
   const submit = button("Buscar");
   submit.type = "submit";
-  controls.append(label("Unidade",units),label("Nome no aplicativo",search));
+  controls.append(label("Unidade",units),label("Primeiro nome ou nome completo",search));
   const status = element("p","hint");
   status.setAttribute("role","status");
   const results = element("div","profile-results");
@@ -161,7 +190,7 @@ function makePicker(onSelected, onUnavailable, usesDirectory, lookupScope) {
     const query = search.value.trim();
     const scope = lookupScope();
     const branch = scope.branches.find(item => item.id === units.value);
-    if (!branch || query.length < 2) {status.textContent = "Informe o nome completo e a unidade do integrante."; return;}
+    if (!branch || query.length < 2) {status.textContent = "Digite pelo menos duas letras do nome e selecione a unidade."; return;}
     const request = sequence;
     const id = selectedApp;
     submit.disabled = true;
@@ -170,15 +199,16 @@ function makePicker(onSelected, onUnavailable, usesDirectory, lookupScope) {
       const data = await api("profiles",{app:id,search:query.slice(0,80),companyId:scope.companyId,branchId:branch.id,
         unit:fixedUnits[id] ? "mentoria" : branch.legacyUnit});
       if (request !== sequence || !dialog.open) return;
-      const profiles = [...new Map(data.profiles.filter(profile => eligibleProfile(profile,id,query,scope.branches))
-        .map(profile => [profile.subject,profile])).values()];
-      status.textContent = profiles.length ? "Confira o perfil e as unidades antes de selecionar." : "Nenhum perfil com este nome completo e com acesso às unidades selecionadas.";
+      const profiles = matchedProfiles(data.profiles,id,query,query);
+      status.textContent = profiles.length ? "Confira o nome completo, o perfil e as unidades antes de vincular." : "Nenhum perfil compatível com o nome e as unidades selecionadas.";
       for (const profile of profiles) {
         const item = button("Vincular perfil","profile-choice");
-        item.append(element("strong","",profile.name),element("span","hint",(roleNames[profile.role] || profile.role)+" · "+profile.units.map(unitLabel).join(", ")));
-        if (profiles.length > 1) {
+        item.setAttribute("aria-label","Vincular perfil de " + profile.name);
+        item.append(element("strong","",profile.name),element("span","hint",profileScopeLabel(profile,id,scope.companyBranches)));
+        const block = linkingBlock(profile,id,profiles,scope.branches);
+        if (block) {
           item.disabled = true;
-          item.append(element("small","hint","Mais de um cadastro tem este nome. Confira a identidade no aplicativo antes de vincular."));
+          item.append(element("small","hint",block));
         }
         item.onclick = () => {onSelected(id,profile);dialog.close();};
         results.append(item);
@@ -199,11 +229,12 @@ function makePicker(onSelected, onUnavailable, usesDirectory, lookupScope) {
     selectedApp = id;
     title.textContent = "Perfil · " + applications[id].name;
     clearResults();
-    search.value = initialName.trim();
+    search.value = firstName(initialName);
     const {branches} = lookupScope();
     units.replaceChildren(...branches.map(branch => option(branch.name,branch.id)));
     dialog.showModal();
-    submit.focus();
+    search.focus();
+    if (search.value.length >= 2) form.requestSubmit();
   }};
 }
 
@@ -262,6 +293,7 @@ export async function showAccess(parent, params) {
   };
   const lookupScope = () => ({
     companyId:company.value,
+    companyBranches:selectedCompany()?.units || [],
     branches:selectedBranches().filter(branch => supportedUnit(branch.legacyUnit))
   });
   const steryaScope = () => ({
@@ -299,10 +331,12 @@ export async function showAccess(parent, params) {
   let previousPrimary = "";
   const [enabledField,enabled] = check("Conta habilitada",true);
   const grants = element("div");
-  const suggestions = element("section","access-suggestions");
-  suggestions.hidden = true;
-  suggestions.setAttribute("aria-label","Perfis existentes");
+  const profileSearch = input("primeiroNome",{type:"search",maxLength:80,placeholder:"Ex. Flávia"});
+  const directorySearch = element("section","access-account-fields");
+  directorySearch.hidden = true;
+  const suggestions = element("div","access-suggestions");
   suggestions.setAttribute("aria-live","polite");
+  directorySearch.append(label("Buscar perfil pelo primeiro nome",profileSearch),suggestions);
   const permissions = element("details","access-applications");
   permissions.append(element("summary","","Permissões por aplicativo · opcionais"));
   const centralOptions = element("details");
@@ -314,11 +348,13 @@ export async function showAccess(parent, params) {
   function selectProfile(app,value) {
     const row = rows.get(app);
     if (!row) return;
+    if (!displayName.value.trim()) displayName.value = value.name.trim().slice(0,120);
     permissions.open = true;
     if (app === "central") centralOptions.open = true;
     row.toggle.checked = true;
     row.mode.value = "existing";
-    Object.assign(row.selection,{subject:value.subject,name:value.name,role:value.role,units:[...new Set(value.units)]});
+    Object.assign(row.selection,{subject:value.subject,name:value.name,role:value.role,units:[...new Set(value.units)],
+      selectedForName:personName(displayName.value),selectedForCompany:company.value});
     row.searchFailed = false;
     if (applications[app].roles.includes(value.role)) row.role.value = value.role;
     row.units.value = row.selection.units.join(", ");
@@ -431,12 +467,12 @@ export async function showAccess(parent, params) {
       const failed = rows.get(id)?.searchFailed;
       const savedIdentity = Boolean(mode.dataset.saved && selection.subject);
       pick.hidden = !configured || savedIdentity;
-      pick.disabled = !linked || isNew || pick.hidden || displayName.value.trim().length < 2;
+      pick.disabled = !linked || isNew || pick.hidden;
       picked.textContent = selection.name ? "Perfil selecionado · " + selection.name : selection.subject ? "Perfil já vinculado a esta conta." : "";
       picked.hidden = !picked.textContent;
       guidance.textContent = !configured || failed
         ? "Busca por nome indisponível para este aplicativo. " + (selection.subject ? "O vínculo atual está preservado." : "Você pode vincular esse aplicativo depois. Use “Novo perfil neste aplicativo” somente para quem ainda não tem cadastro.")
-        : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Confira a correspondência pelo nome completo antes de vincular.";
+        : selection.name ? "O Hub usará o perfil e as unidades deste cadastro." : selection.subject ? "" : "Busque pelo primeiro nome e confira o perfil antes de vincular.";
       guidance.hidden = !guidance.textContent;
       later.hidden = Boolean(selection.subject) || (id !== "central" && configured && !failed);
       later.disabled = !linked || isNew || later.hidden;
@@ -503,14 +539,13 @@ export async function showAccess(parent, params) {
       ? "As unidades selecionadas ainda não estão vinculadas aos aplicativos. Você pode criar o acesso ao Hub."
       : "";
   };
-  choices.addEventListener("change",() => {applySectors(); queueProfileMatches();});
+  choices.addEventListener("change",discardUnverifiedLinks);
   sector.addEventListener("change",() => {
     const promoted = sectorChecks.get(sector.value)?.control;
     if (promoted?.checked && previousPrimary) sectorChecks.get(previousPrimary).control.checked = true;
     if (promoted) promoted.checked = false;
     previousPrimary = sector.value;
-    applySectors();
-    queueProfileMatches();
+    discardUnverifiedLinks();
   });
   permissions.append(grantHeading,grants,centralOptions);
   let matchTimer;
@@ -521,50 +556,69 @@ export async function showAccess(parent, params) {
     suggestions.hidden = true;
     suggestions.replaceChildren();
     const fullName = displayName.value.trim();
+    const term = profileSearch.value.trim() || firstName(fullName);
     const scope = lookupScope();
-    if (formMode !== "create" || !fullName.includes(" ") || !scope.branches.length) return;
     const sectors = selectedSectors();
-    const apps = [...directoryApps].filter(app => appAllowed(sectors,app,rows.get(app)) && directories[app]);
-    if (!apps.length) return;
+    const apps = [...directoryApps].filter(app => !rows.get(app).mode.dataset.saved && appAllowed(sectors,app,rows.get(app)) && usesDirectory(app));
+    directorySearch.hidden = formMode === "code" || !apps.length;
+    if (directorySearch.hidden || term.length < 2) return;
+    suggestions.hidden = false;
+    suggestions.append(element("p","hint","Buscando perfis…"));
     matchTimer = window.setTimeout(async () => {
       const matches = await Promise.all(apps.map(async app => {
         const results = await Promise.allSettled(scope.branches.map(branch => api("profiles",{
-          app, search:fullName.slice(0,80), companyId:scope.companyId, branchId:branch.id, unit:branch.legacyUnit
+          app, search:term.slice(0,80), companyId:scope.companyId, branchId:branch.id, unit:branch.legacyUnit
         })));
-        if (results.some(result => result.status === "rejected")) return {app, profiles:[]};
-        const profiles = results.flatMap(result => result.value.profiles).filter(profile => eligibleProfile(profile,app,fullName,scope.branches));
-        return {app,profiles:[...new Map(profiles.map(profile => [profile.subject,profile])).values()]};
+        const profiles = results.flatMap(result => result.status === "fulfilled" ? result.value.profiles : []);
+        return {app,profiles:matchedProfiles(profiles,app,term,fullName),failed:results.some(result => result.status === "rejected")};
       }));
       if (sequence !== matchSequence) return;
+      suggestions.replaceChildren();
       const found = matches.filter(({profiles}) => profiles.length);
-      if (!found.length) return;
-      suggestions.append(element("h3","","Possíveis perfis existentes"));
-      for (const {app,profiles} of found) {
-        if (profiles.length !== 1) {
-          suggestions.append(element("p","hint","Há mais de um perfil com este nome no " + applications[app].name + ". Confira a identidade antes de vincular."));
-          continue;
-        }
-        const [profile] = profiles;
-        const item = element("div","access-profile-match");
-        item.append(element("p","",applications[app].name + " · " + (roleNames[profile.role] || profile.role) + " · " + profile.units.map(unitLabel).join(", ")));
-        const confirm = button("Vincular no " + applications[app].name);
-        confirm.onclick = () => {
-          if (sequence !== matchSequence) return;
-          selectProfile(app,profile);
-          confirm.disabled = true;
-          confirm.textContent = "Vínculo selecionado";
-        };
-        item.append(confirm);
-        suggestions.append(item);
+      if (matches.some(({failed}) => failed)) {
+        suggestions.append(element("p","hint","Algumas unidades ou aplicativos não responderam à busca."));
+        const retry = button("Buscar novamente");
+        retry.onclick = queueProfileMatches;
+        suggestions.append(retry);
+      } else if (!found.length) {
+        suggestions.append(element("p","hint","Nenhum perfil compatível com o nome e as unidades selecionadas."));
       }
-      suggestions.hidden = false;
+      if (found.length) suggestions.append(element("h3","","Perfis encontrados"));
+      for (const {app,profiles} of found) {
+        for (const profile of profiles) {
+          const item = element("div","access-profile-match");
+          const description = element("div");
+          description.append(element("strong","",profile.name),
+            element("p","hint",applications[app].name + " · " + profileScopeLabel(profile,app,scope.companyBranches)));
+          const confirm = button("Vincular");
+          confirm.setAttribute("aria-label","Vincular " + profile.name + " no " + applications[app].name);
+          const block = linkingBlock(profile,app,profiles,scope.branches);
+          if (block) {
+            confirm.disabled = true;
+            description.append(element("p","hint",block));
+          } else if (rows.get(app).selection.subject === profile.subject) {
+            confirm.disabled = true;
+            confirm.textContent = "Vínculo selecionado";
+          }
+          confirm.onclick = () => {
+            if (sequence !== matchSequence) return;
+            selectProfile(app,profile);
+            queueProfileMatches();
+          };
+          item.append(description,confirm);
+          suggestions.append(item);
+        }
+      }
     },400);
   }
   function discardUnverifiedLinks() {
     const scope = lookupScope();
+    const sectors = selectedSectors();
     for (const [id,row] of rows) {
-      if (row.mode.dataset.saved || !row.selection.subject || eligibleProfile(row.selection,id,displayName.value,scope.branches)) continue;
-      Object.assign(row.selection,{subject:"",name:"",role:"",units:[]});
+      const selection = row.selection;
+      if (row.mode.dataset.saved || !selection.subject || (selection.selectedForName === personName(displayName.value) &&
+          selection.selectedForCompany === company.value && appAllowed(sectors,id,row) && eligibleProfile(selection,id,scope.branches))) continue;
+      Object.assign(selection,{subject:"",name:"",role:"",units:[],selectedForName:"",selectedForCompany:""});
       row.toggle.checked = false;
       row.units.value = (fixedUnits[id] || []).join(", ");
       row.syncChecks();
@@ -572,6 +626,12 @@ export async function showAccess(parent, params) {
     applySectors();
     queueProfileMatches();
   }
+  profileSearch.addEventListener("input",queueProfileMatches);
+  profileSearch.addEventListener("keydown",event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    queueProfileMatches();
+  });
   displayName.addEventListener("input",discardUnverifiedLinks);
   company.addEventListener("change",() => {setBranches(); discardUnverifiedLinks();});
   branchChoices.addEventListener("change",discardUnverifiedLinks);
@@ -602,7 +662,7 @@ export async function showAccess(parent, params) {
   result.hidden = true;
   result.setAttribute("role","status");
   const settings = element("fieldset","access-account-fields access-settings");
-  settings.append(fields,additional,enabledField,suggestions,permissions);
+  settings.append(fields,additional,enabledField,directorySearch,permissions);
   form.append(formHeader,settings,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,save,result);
   const roster = element("section","access-roster");
   const rosterTitle = element("h2","","Acessos cadastrados");
@@ -837,6 +897,7 @@ export async function showAccess(parent, params) {
     username.value = (account?.username || "").replace(/@ceoclubhub$/i,"");
     username.readOnly = Boolean(account);
     displayName.value = account?.displayName || "";
+    profileSearch.value = "";
     company.required = !account || Boolean(account.companyId);
     company.disabled = Boolean(account?.companyId);
     const prefilled = prefill ? params.get("empresa") : "";
@@ -868,7 +929,7 @@ export async function showAccess(parent, params) {
       row.area.value = grant?.provision?.area || "";
       row.tenant.value = grant?.provision?.tenantId || "";
       row.lab.value = grant?.provision?.laboratoryId || "";
-      Object.assign(row.selection,{subject:grant?.subject || "",name:"",role:"",units:[]});
+      Object.assign(row.selection,{subject:grant?.subject || "",name:"",role:"",units:[],selectedForName:"",selectedForCompany:""});
       row.searchFailed = false;
       row.role.value = grant?.role || "";
       row.units.value = (grant?.units || fixedUnits[id] || []).join(", ");
