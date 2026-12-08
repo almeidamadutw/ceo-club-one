@@ -48,7 +48,7 @@ test("OIDC authenticates only app projects in the CEO Club production team", asy
   assert.equal(await verify("unrecognized", "avera"), false);
 });
 
-test("registered OIDC callbacks are production-only and do not publish unverified launch links", async t => {
+test("production credentials and an explicit grant are required to launch an app", async t => {
   const productionEnv = {
     VERCEL: "1", VERCEL_PROJECT_NAME: "cc-one-hub", VERCEL_ENV: "production",
     HUB_ORIGIN: "https://cc-one-hub.vercel.app", HUB_SUPABASE_URL: "https://db.example.test",
@@ -72,14 +72,14 @@ test("registered OIDC callbacks are production-only and do not publish unverifie
 
   const previousFetch = global.fetch;
   t.after(() => { global.fetch = previousFetch; });
-  const pending = { app: "nezva", role: "operator", units: ["salto"] };
+  const nezva = { app: "nezva", role: "operator", units: ["salto"] };
   const enabled = { app: "avera", role: "member", units: ["salto"] };
   const calls = [];
   global.fetch = async (url, options) => {
     assert.equal(url.href, "https://db.example.test/rest/v1/rpc/hub_auth_operation");
     const { operation, input } = JSON.parse(options.body);
     calls.push({ operation, input });
-    return Response.json(operation === "session" ? { grants: [pending, enabled] } : {});
+    return Response.json(operation === "session" ? { grants: [nezva, enabled] } : {});
   };
   const cookie = "__Host-hub=" + opaque();
   async function request(query) {
@@ -94,10 +94,14 @@ test("registered OIDC callbacks are production-only and do not publish unverifie
     return result;
   }
   assert.deepEqual((await request("action=session")).body.user.grants, [
-    { ...pending, ready: false, origin: null },
+    { ...nezva, ready: true, origin: installed.get("nezva").start.origin },
     { ...enabled, ready: true, origin: installed.get("avera").start.origin }
   ]);
-  assert.equal((await request("action=launch&app=nezva")).statusCode, 503);
+  assert.equal((await request("action=launch&app=nezva")).headers.Location, installed.get("nezva").start.href);
+  for (const app of ["lyvra", "sterya", "mentoria", "re-human"]) {
+    assert.equal(installed.get(app).ready, true, app);
+    assert.equal((await request("action=launch&app=" + app)).statusCode, 403, app);
+  }
   assert.equal((await request("action=launch&app=avera")).headers.Location, installed.get("avera").start.href);
   const proof = "&state=" + opaque() + "&challenge=" + opaque();
   assert.equal((await request("action=authorize&app=lyvra" + proof)).statusCode, 403);
