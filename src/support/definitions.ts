@@ -61,6 +61,19 @@ export type CentralSystem = keyof typeof centralSystems;
 export type CentralUnit = keyof typeof centralUnits;
 export type CentralCategory = keyof typeof centralCategories;
 export type CentralStage = keyof typeof centralStages;
+
+const commonTicketCategories = ["problema_tecnico", "bug", "mudanca", "outro"] as const;
+const categoriesBySystem: Partial<Record<CentralSystem, readonly CentralCategory[]>> = {
+  "cc-one": accessCategories,
+  mentoria: ["duvida_aula", "duvida_atividade", "duvida_financeira"],
+  lyrva: ["duvida_financeira"],
+};
+
+export function newTicketCategories(system: CentralSystem | "") {
+  const keys = system ? [...(categoriesBySystem[system] ?? []), ...commonTicketCategories] : [];
+  return Object.fromEntries(keys.map((key) => [key, centralCategories[key]]));
+}
+
 export type CentralRole = "support" | "approver" | "requester";
 export type CentralAction = "triage" | "forward" | "approve" | "deny" | "start" | "complete" | "reply" | "cancel";
 export type CentralTicket = {

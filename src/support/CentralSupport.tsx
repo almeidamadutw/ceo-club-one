@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   alphabeticalSupportOptions, centralCategories, centralStages, centralSupportTitle, centralSystems, centralUnits, isAccessCategory, isTicketId,
-  notificationLabels, ticketReference, ticketUnitLabel,
+  newTicketCategories, notificationLabels, ticketReference, ticketUnitLabel,
   type CentralAction, type CentralCategory, type CentralEvent, type CentralMessage,
   type CentralNotification, type CentralRole, type CentralSystem, type CentralTicket, type CentralTicketSummary, type CentralUnit,
 } from "./definitions";
@@ -114,15 +114,19 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState("");
-  const [category, setCategory] = useState<CentralCategory | "">(initial.initialCategory ?? "");
-  const [origin, setOrigin] = useState<CentralSystem | "">(initial.initialSystem ?? "");
-  const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initial.initialSystem === "mentoria" ? "mentoria" : ""));
+  const initialOrigin = isAccessCategory(initial.initialCategory) ? "cc-one" : initial.initialSystem ?? "";
+  const [category, setCategory] = useState<CentralCategory | "">(
+    initial.initialCategory && Object.hasOwn(newTicketCategories(initialOrigin), initial.initialCategory) ? initial.initialCategory : "",
+  );
+  const [origin, setOrigin] = useState<CentralSystem | "">(initialOrigin);
+  const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initialOrigin === "mentoria" ? "mentoria" : ""));
   const [companies, setCompanies] = useState<DirectoryCompany[] | null>(null);
   const [directoryError, setDirectoryError] = useState(false);
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
   const [companySelection, setCompanySelection] = useState<CompanySelection | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const Heading = initial.initialOpen ? "h1" : "h2";
+  const categoryOptions = newTicketCategories(origin);
   const access = isAccessCategory(category);
   const clinicUnits = { salto: centralUnits.salto, sorocaba: centralUnits.sorocaba };
   const unitOptions = origin === "sterya" ? clinicUnits : centralUnits;
@@ -158,6 +162,10 @@ function FormCard({ initial, guest, onSend, onClose }: {
     event.preventDefault();
     if (sending) return;
     setError("");
+    if (!Object.hasOwn(categoryOptions, category)) {
+      setError("Selecione o sistema e o tipo de pedido.");
+      return;
+    }
     if (!scopeReady) {
       setError(access ? "Selecione a empresa e a unidade de lotação do integrante." : "Selecione a unidade desta empresa.");
       return;
@@ -200,15 +208,17 @@ function FormCard({ initial, guest, onSend, onClose }: {
       {onClose && <button type="button" className={styles.iconButton} aria-label="Fechar formulário" onClick={onClose}><Icon name="close" /></button>}
     </div>
     <form onSubmit={submit} className={styles.form}>
+      <SelectField label="Sistema" name="sistema" value={origin} onChange={(value) => {
+        const system = value as CentralSystem | "";
+        setOrigin(system);
+        if (!Object.hasOwn(newTicketCategories(system), category)) setCategory("");
+        if (system === "mentoria") setUnit("mentoria");
+        else if (unit === "mentoria") setUnit("");
+      }} options={centralSystems} placeholder="Selecione" required alphabetical />
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
-        options={centralCategories} placeholder="Selecione" required alphabetical />
+        options={categoryOptions} placeholder={origin ? "Selecione" : "Selecione o sistema primeiro"} required disabled={!origin} />
+      {origin && origin !== "cc-one" && <p className={styles.hint}>Para acesso ou senha, selecione CEO Club Hub.</p>}
       {category && <>
-        {access ? <label className={styles.field}><span>Sistema</span><input value={centralSystems["cc-one"]} readOnly /></label>
-          : <SelectField label="Sistema" name="sistema" value={origin} onChange={(value) => {
-            setOrigin(value as CentralSystem);
-            if (value === "mentoria") setUnit("mentoria");
-            else if (unit === "mentoria") setUnit("");
-          }} options={centralSystems} placeholder="Selecione" required alphabetical />}
         <div className={styles.formGrid}>
           <SelectField label="Empresa" name="companyId" value={selectedCompany?.id ?? ""}
             onChange={(companyId) => setCompanySelection({ companyId, branchId: "" })}
@@ -247,7 +257,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
       <div hidden aria-hidden="true"><input name="confirmacao" tabIndex={-1} autoComplete="off" /></div>
       <p className={styles.hint}>Evite incluir senhas, códigos de acesso ou dados de pacientes.</p>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div className={styles.formActions}><button className={styles.primary} disabled={sending || !scopeReady}>{sending ? "Enviando…" : "Enviar chamado"}</button></div>
+      <div className={styles.formActions}><button className={styles.primary} disabled={sending || !category || !scopeReady}>{sending ? "Enviando…" : "Enviar chamado"}</button></div>
     </form>
   </section>;
 }
