@@ -1,6 +1,4 @@
 import {accountSectors, applications, api, element, isApp, link, loginPath, notice} from "./hub-common.js";
-import {showAccess} from "./hub-acessos.js";
-import {showIntegrations} from "./hub-integrations.js";
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
@@ -181,7 +179,10 @@ function mountAppPanel(app, grant, entry) {
 
   const timeout = setTimeout(() => fail("O painel está demorando para responder."), 25000);
   window.addEventListener("message", receiveMessage);
-  frame.src = "/api/hub?" + new URLSearchParams({action: "launch", app: appId, embed: "1"});
+  const start = new URL(grant.embedStartUrl || "/", location.origin);
+  const direct = start.protocol === "https:" && start.origin === grant.origin && start.origin !== location.origin &&
+    start.searchParams.get("embed") === "1";
+  frame.src = direct ? start.href : "/api/hub?" + new URLSearchParams({action: "launch", app: appId, embed: "1"});
   panel.append(frame);
 }
 
@@ -286,16 +287,14 @@ async function openSupport() {
     panel.append(link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
     return;
   }
-  if (integrations) {
-    setTitle("Integrações");
-    return showIntegrations(panel, params);
-  }
-  if (operations) {
-    setTitle("Operações de suporte");
-    return showIntegrations(panel, params, true);
+  if (integrations || operations) {
+    setTitle(integrations ? "Integrações" : "Operações de suporte");
+    const {showIntegrations} = await import("./hub-integrations.js");
+    return showIntegrations(panel, params, operations);
   }
   if (access) {
     setTitle("Acessos");
+    const {showAccess} = await import("./hub-acessos.js");
     return showAccess(panel, params, grants.get("central"));
   }
   if (companies) {
@@ -315,7 +314,7 @@ async function openSupport() {
 
 async function init() {
   try {
-    const result = await api("session");
+    const result = await api(support || appId === "mentoria" ? "session" : "workspace-session");
     user = result.user;
     centralTickets = result.centralTickets === true;
   } catch (error) {

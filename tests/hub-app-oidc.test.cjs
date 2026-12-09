@@ -74,12 +74,17 @@ test("production credentials and an explicit grant are required to launch an app
   t.after(() => { global.fetch = previousFetch; });
   const nezva = { app: "nezva", role: "operator", units: ["salto"] };
   const enabled = { app: "avera", role: "member", units: ["salto"] };
+  const central = { app: "central", role: "support", units: ["salto"] };
   const calls = [];
   global.fetch = async (url, options) => {
+    if (url.pathname.endsWith("/hub_central_ticket_role")) {
+      calls.push({ operation: "central-ticket-role" });
+      return Response.json("support");
+    }
     assert.equal(url.href, "https://db.example.test/rest/v1/rpc/hub_auth_operation");
     const { operation, input } = JSON.parse(options.body);
     calls.push({ operation, input });
-    return Response.json(operation === "session" ? { grants: [nezva, enabled] } : {});
+    return Response.json(operation === "session" ? { grants: [nezva, enabled, central] } : {});
   };
   const cookie = "__Host-hub=" + opaque();
   async function request(query) {
@@ -93,10 +98,15 @@ test("production credentials and an explicit grant are required to launch an app
     await api({ method: "GET", url: "/api/hub?" + query, headers: { cookie } }, result);
     return result;
   }
-  assert.deepEqual((await request("action=session")).body.user.grants, [
-    { ...nezva, ready: true, origin: installed.get("nezva").start.origin, embedded: true },
-    { ...enabled, ready: true, origin: installed.get("avera").start.origin, embedded: true }
-  ]);
+  const workspace = await request("action=workspace-session");
+  assert.deepEqual(workspace.body, { user: { grants: [
+    { ...nezva, ready: true, origin: installed.get("nezva").start.origin, embedded: true, embedStartUrl: installed.get("nezva").start.href + "?embed=1" },
+    { ...enabled, ready: true, origin: installed.get("avera").start.origin, embedded: true, embedStartUrl: installed.get("avera").start.href + "?embed=1" },
+    { ...central, ready: false, origin: null }
+  ] }, centralTickets: false });
+  assert.deepEqual(calls.map(call => call.operation), ["session"]);
+  assert.deepEqual((await request("action=session")).body, { ...workspace.body, centralTickets: true });
+  assert.deepEqual(calls.slice(1).map(call => call.operation), ["session", "central-ticket-role"]);
   assert.equal((await request("action=launch&app=nezva")).headers.Location, productionEnv.HUB_ORIGIN + "/espaco/?app=nezva");
   assert.equal((await request("action=launch&app=nezva&embed=1")).headers.Location, installed.get("nezva").start.href + "?embed=1");
   for (const app of ["lyvra", "sterya", "mentoria", "re-human"]) {

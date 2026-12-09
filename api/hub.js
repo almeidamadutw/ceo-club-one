@@ -8,7 +8,7 @@ const {
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
 } = require("../lib/hub-auth");
 
-const reads = new Set(["session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
+const reads = new Set(["session", "workspace-session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
 const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
@@ -17,8 +17,10 @@ const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos",
 function withAvailability(account, configs) {
   return { ...account, grants: account.grants.map(grant => {
     const config = configs.get(grant.app);
+    const start = config?.ready && config.embedded ? new URL(config.start) : null;
+    start?.searchParams.set("embed", "1");
     return { ...grant, ready: config?.ready === true, origin: config?.ready ? config.start.origin : null,
-      ...(config?.ready && config.embedded ? { embedded: true } : {}) };
+      ...(start ? { embedded: true, embedStartUrl: start.href } : {}) };
   }) };
 }
 function destination(app, action, configs) {
@@ -195,11 +197,10 @@ module.exports = async function hub(req, res) {
       await databaseRpc("hub_issue_central_ticket_entry", { p_session_hash: session, p_code_hash: digest(code) });
       return res.json({ code });
     }
-    if (action === "session") {
+    if (action === "session" || action === "workspace-session") {
       const user = await rpc("session", { tokenHash: session });
-      const centralStaff = user.grants.some(grant => grant.app === "central" || grant.app === "mentoria");
       let centralTickets = false;
-      if (centralStaff) {
+      if (action === "session" && user.grants.some(grant => grant.app === "central" || grant.app === "mentoria")) {
         const role = await databaseRpc("hub_central_ticket_role", { p_session_hash: session }).catch(() => null);
         centralTickets = ["support", "approver", "requester"].includes(role);
       }
