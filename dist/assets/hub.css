@@ -104,10 +104,17 @@ a.app-card:hover { background:#f2f6fb; border-color:#9eafc6; }
 .app-frame { display:block; width:100%; height:calc(100dvh - var(--work-header-height)); border:0; background:var(--app-wash); animation:app-entry .24s ease-out both; }
 .app-entry .app-mark { width:clamp(3.75rem,10vw,5.3rem); height:clamp(3.75rem,10vw,5.3rem); border:1px solid color-mix(in srgb,var(--app-accent),white 70%); border-radius:1rem; }
 .app-entry .heading { margin:0; }
+.app-entry .heading h1 { font-size:clamp(1.85rem,4vw,2.85rem); }
 .app-entry-status { color:var(--app-accent); }
+.app-entry-progress { width:8rem; max-width:70%; height:.25rem; overflow:hidden; border-radius:999px; background:color-mix(in srgb,var(--app-wash),var(--app-accent) 18%); }
+.app-entry-progress::before { content:""; display:block; width:44%; height:100%; border-radius:inherit; background:var(--app-accent); animation:app-progress 1.25s ease-in-out infinite; }
 .app-entry .secondary { margin-top:.45rem; border-color:color-mix(in srgb,var(--app-accent),white 57%); }
 @keyframes app-entry { from { opacity:0; transform:translateY(.35rem); } to { opacity:1; transform:none; } }
-@media (prefers-reduced-motion:reduce) { .app-entry,.app-frame { animation:none; } }
+@keyframes app-progress { from { transform:translateX(-100%); } to { transform:translateX(228%); } }
+@media (prefers-reduced-motion:reduce) {
+  .app-entry,.app-frame,.app-entry-progress::before { animation:none; }
+  .app-entry-progress::before { margin-inline:auto; }
+}
 .tool-links,.actions { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-bottom:1rem; }
 #global-error { margin:1rem; }
 .admin-layout { display:grid; gap:1.25rem; align-items:start; }

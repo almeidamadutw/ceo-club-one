@@ -7,6 +7,7 @@ const appId = params.get("app");
 const tab = params.get("aba");
 const panel = $("#panel");
 const appHref = id => "/espaco/?" + new URLSearchParams({app: id});
+const appTicketsHref = id => "/suporte/?" + new URLSearchParams({aba: "chamados", sistema: id});
 let user = null;
 let sessionUnavailable = false;
 let grants = new Map();
@@ -92,13 +93,19 @@ function openApplication() {
     entry.append(heading(app.name, "O painel deste aplicativo ainda não está disponível dentro do Hub."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
     return;
   }
+  if (appId === "mentoria" && grant.role === "suporte" && centralTickets && grants.has("central")) {
+    location.replace(appTicketsHref(appId));
+    return;
+  }
   mountAppPanel(app, grant, entry);
 }
 
 function mountAppPanel(app, grant, entry) {
-  const status = element("p", "app-entry-status", "Abrindo sua área de trabalho…");
+  const status = element("p", "app-entry-status", "Carregando painel…");
   status.setAttribute("role", "status");
-  entry.append(heading(app.name), status);
+  const progress = element("div", "app-entry-progress");
+  progress.setAttribute("aria-hidden", "true");
+  entry.append(heading(app.name), status, progress);
 
   const frame = element("iframe", "app-frame");
   frame.title = "Painel do " + app.name;
@@ -108,7 +115,7 @@ function mountAppPanel(app, grant, entry) {
   frame.setAttribute("sandbox", sandbox.join(" "));
   frame.hidden = true;
 
-  const tickets = "/suporte/?" + new URLSearchParams({aba: "chamados", sistema: appId});
+  const tickets = appTicketsHref(appId);
   const newTicket = "/suporte/?" + new URLSearchParams({novo: "1", sistema: appId});
   const stop = () => {
     window.removeEventListener("message", receiveMessage);
@@ -117,6 +124,7 @@ function mountAppPanel(app, grant, entry) {
   const fail = (message, signedOut = false) => {
     stop();
     frame.remove();
+    progress.remove();
     entry.hidden = false;
     status.textContent = message;
     entry.append(signedOut ? link(loginPath(appHref(appId)), "Entrar no Hub", "primary") : link(appHref(appId), "Tentar novamente", "secondary"),
@@ -313,6 +321,7 @@ async function openSupport() {
 }
 
 async function init() {
+  const mentoriaPending = support && !location.hash.startsWith("#mentoria=") ? resolveMentoria() : null;
   try {
     const result = await api(support || appId === "mentoria" ? "session" : "workspace-session");
     user = result.user;
@@ -325,7 +334,7 @@ async function init() {
       return;
     }
   }
-  if (support && await resolveMentoria()) return;
+  if (support && await (mentoriaPending ?? resolveMentoria())) return;
   if (!support && !user) return location.replace(loginPath(location.pathname + location.search));
   grants = new Map((user?.grants || []).filter(grant => isApp(grant.app)).map(grant => [grant.app,grant]));
   installFramePolicy();
