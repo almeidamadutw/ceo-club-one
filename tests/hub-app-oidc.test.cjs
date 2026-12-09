@@ -94,15 +94,17 @@ test("production credentials and an explicit grant are required to launch an app
     return result;
   }
   assert.deepEqual((await request("action=session")).body.user.grants, [
-    { ...nezva, ready: true, origin: installed.get("nezva").start.origin },
-    { ...enabled, ready: true, origin: installed.get("avera").start.origin }
+    { ...nezva, ready: true, origin: installed.get("nezva").start.origin, embedded: true },
+    { ...enabled, ready: true, origin: installed.get("avera").start.origin, embedded: true }
   ]);
-  assert.equal((await request("action=launch&app=nezva")).headers.Location, installed.get("nezva").start.href);
+  assert.equal((await request("action=launch&app=nezva")).headers.Location, productionEnv.HUB_ORIGIN + "/espaco/?app=nezva");
+  assert.equal((await request("action=launch&app=nezva&embed=1")).headers.Location, installed.get("nezva").start.href + "?embed=1");
   for (const app of ["lyvra", "sterya", "mentoria", "re-human"]) {
     assert.equal(installed.get(app).ready, true, app);
+    assert.equal(installed.get(app).embedded, true, app);
     assert.equal((await request("action=launch&app=" + app)).statusCode, 403, app);
   }
-  assert.equal((await request("action=launch&app=avera")).headers.Location, installed.get("avera").start.href);
+  assert.equal((await request("action=launch&app=avera&embed=1")).headers.Location, installed.get("avera").start.href + "?embed=1");
   const proof = "&state=" + opaque() + "&challenge=" + opaque();
   assert.equal((await request("action=authorize&app=lyvra" + proof)).statusCode, 403);
   assert.equal(calls.filter(call => call.operation === "authorize").length, 0);
@@ -124,7 +126,7 @@ test("production credentials and an explicit grant are required to launch an app
   assert.equal(configured.get("avera").ready, true);
   assert.equal(configured.get("nezva").oidc, undefined);
   assert.equal(configured.get("nezva").ready, true);
-  const launch = await request("action=launch&app=avera");
+  const launch = await request("action=launch&app=avera&embed=1");
   assert.equal(launch.statusCode, 303);
-  assert.equal(launch.headers.Location, current.start.href);
+  assert.equal(launch.headers.Location, current.start.href + "?embed=1");
 });

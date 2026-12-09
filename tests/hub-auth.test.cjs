@@ -20,7 +20,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   const manager = "ti@ceoclubhub";
   const grant = { app: "re-human", role: "rh", subject: staff, units: ["salto"] };
   const apps = {
-    "re-human": { startUrl: "https://rh.example.test/api/hub/start", callbackUrl: "https://rh.example.test/cb", secret },
+    "re-human": { startUrl: "https://rh.example.test/api/hub/start", callbackUrl: "https://rh.example.test/cb", secret, embedded: true },
     lyvra: { startUrl: "https://finance.example.test/start", callbackUrl: "https://finance.example.test/cb", secret: opaque() }
   };
   const oldEnv = { ...process.env };
@@ -108,19 +108,37 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
   const employeeCookie = cookieOf(login);
   assert.equal((await request("users",undefined,employeeCookie)).statusCode,403);
   assert.equal(login.data.user.grants[0].ready,true);
+  assert.equal(login.data.user.grants[0].embedded,true);
   assert.equal((await request("launch&app=lyvra",undefined,employeeCookie)).statusCode,403);
   const start = await request("launch&app=re-human",undefined,employeeCookie);
-  assert.equal(start.headers.Location,apps["re-human"].startUrl);
+  assert.equal(start.headers.Location,domain+"/espaco/?app=re-human");
+  assert.equal((await request("launch&app=re-human&embed=1",undefined,employeeCookie)).headers.Location,apps["re-human"].startUrl+"?embed=1");
+  assert.equal((await request("launch&app=re-human&embed=1")).statusCode,401);
   const verifier = opaque();
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const state = opaque();
+  const embed = { app:"re-human", challenge, state };
+  assert.equal((await request("authorize-embed",embed,employeeCookie,{origin:"https://other.example.test"})).statusCode,403);
+  assert.equal((await request("authorize-embed",embed,adminCookie)).statusCode,403);
+  assert.equal((await request("authorize-embed",embed)).statusCode,401);
+  assert.equal((await request("authorize-embed",{...embed,state:[state]},employeeCookie)).statusCode,400);
+  const embedded = await request("authorize-embed",embed,employeeCookie);
+  success(embedded);
+  const embeddedCallback = new URL(embedded.data.callback);
+  assert.equal(embeddedCallback.origin+embeddedCallback.pathname,apps["re-human"].callbackUrl);
+  assert.equal(embeddedCallback.searchParams.get("embed"),"1");
+  assert.equal(embeddedCallback.searchParams.get("state"),state);
+  const appAuth = { authorization:"Bearer "+secret };
+  const embeddedExchange = { app:"re-human", code:embeddedCallback.searchParams.get("code"), verifier };
+  success(await request("exchange",embeddedExchange,undefined,appAuth));
+  assert.equal((await request("exchange",embeddedExchange,undefined,appAuth)).statusCode,401);
   const authorized = await request("authorize&app=re-human&state="+state+"&challenge="+challenge,undefined,employeeCookie);
   assert.equal(authorized.statusCode,303);
   const callback = new URL(authorized.headers.Location);
   assert.equal(callback.origin,"https://rh.example.test");
   assert.equal(callback.searchParams.get("state"),state);
   const exchange = { app:"re-human", code:callback.searchParams.get("code"), verifier };
-  const auth = { authorization:"Bearer "+secret };
+  const auth = appAuth;
   assert.equal((await request("exchange",exchange)).statusCode,401);
   assert.equal((await request("exchange",{...exchange,verifier:opaque()},undefined,auth)).statusCode,401);
   const issued = await request("exchange",exchange,undefined,auth);

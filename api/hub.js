@@ -9,7 +9,7 @@ const {
 } = require("../lib/hub-auth");
 
 const reads = new Set(["session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
-const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "exchange", "introspect", "save-company"]);
+const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
@@ -17,7 +17,8 @@ const centralViews = ["chamados", "integracoes", "gerenciar-acessos", "acessos",
 function withAvailability(account, configs) {
   return { ...account, grants: account.grants.map(grant => {
     const config = configs.get(grant.app);
-    return { ...grant, ready: config?.ready === true, origin: config?.ready ? config.start.origin : null };
+    return { ...grant, ready: config?.ready === true, origin: config?.ready ? config.start.origin : null,
+      ...(config?.ready && config.embedded ? { embedded: true } : {}) };
   }) };
 }
 function destination(app, action, configs) {
@@ -28,6 +29,17 @@ function destination(app, action, configs) {
 function safeRedirect(res, url) {
   res.setHeader("Location", url.toString());
   return res.status(303).end();
+}
+async function authorizationCallback({ config, app, session, challenge, state, embedded = false }) {
+  if (typeof challenge !== "string" || !opaquePattern.test(challenge) ||
+      typeof state !== "string" || !/^[\w-]{32,128}$/.test(state)) reject(400, "Pedido de entrada inválido.");
+  const code = opaque();
+  await rpc("authorize", { sessionHash: session, app, challenge, codeHash: digest(code) });
+  const target = new URL(config.callback);
+  target.searchParams.set("code", code);
+  target.searchParams.set("state", state);
+  if (embedded) target.searchParams.set("embed", "1");
+  return target;
 }
 function bodyFor(req) {
   if (req.method !== "POST") return {};
@@ -115,42 +127,53 @@ module.exports = async function hub(req, res) {
       res.setHeader("Set-Cookie", cookie("", 0));
       return res.json({ ok: true });
     }
+    if (action === "authorize-embed") {
+      const { app, challenge, state } = body;
+      if (!apps.has(app) || app === "central") reject(400, "Aplicativo desconhecido.");
+      const session = sessionHash(req);
+      const config = destination(app, "launch", configs);
+      if (!config.embedded || config.start.origin === origin) reject(503, "O painel deste aplicativo ainda não está disponível dentro do Hub.");
+      const target = await authorizationCallback({ config, app, session, challenge, state, embedded: true });
+      return res.json({ callback: target.href });
+    }
     if (action === "authorize" || action === "launch") {
       const app = url.searchParams.get("app");
       if (!apps.has(app)) reject(400, "Aplicativo desconhecido.");
       const challenge = url.searchParams.get("challenge");
       const state = url.searchParams.get("state");
-      if (action === "authorize" && (!opaquePattern.test(challenge || "") || !/^[\w-]{32,128}$/.test(state || ""))) reject(400, "Pedido de entrada inválido.");
+      const embedded = action === "launch" && url.searchParams.get("embed") === "1";
       let session;
       let user;
       try {
         session = sessionHash(req);
         user = await rpc("session", { tokenHash: session });
       } catch (err) {
-        if (err.status !== 401) throw err;
+        if (err.status !== 401 || embedded) throw err;
         const login = new URL("/acesso/", origin);
         login.searchParams.set("next", url.pathname + url.search);
         return safeRedirect(res, login);
       }
       if (action === "launch") {
         const view = url.searchParams.get("view");
-        if (view === "integracoes" && ["avera", "nezva", "lyvra"].includes(app)) {
+        if (!embedded && view === "integracoes" && ["avera", "nezva", "lyvra"].includes(app)) {
           if (!user.isSupport) reject(403, "Sem permissão para esta área.");
           return safeRedirect(res, new URL("/suporte/?aba=integracoes&sistema=" + app, origin));
         }
-        if (view === "acessos" && app === "nezva") {
+        if (!embedded && view === "acessos" && app === "nezva") {
           if (!user.isSupport) reject(403, "Sem permissão para esta área.");
           return safeRedirect(res, new URL("/suporte/?aba=gerenciar-acessos", origin));
         }
       }
       if (!user.grants.some(grant => grant.app === app)) reject(403, "Seu setor não tem acesso a este aplicativo.");
       const config = destination(app, action, configs);
-      if (action === "launch") return safeRedirect(res, launchTarget(config, app, url, user));
-      const code = opaque();
-      await rpc("authorize", { sessionHash: session, app, challenge, codeHash: digest(code) });
-      const target = new URL(config.callback);
-      target.searchParams.set("code", code);
-      target.searchParams.set("state", state);
+      if (action === "authorize") return safeRedirect(res, await authorizationCallback({ config, app, session, challenge, state }));
+      const target = launchTarget(config, app, url, user);
+      if (embedded) {
+        if (!config.embedded || app === "central" || config.start.origin === origin) reject(503, "O painel deste aplicativo ainda não está disponível dentro do Hub.");
+        target.searchParams.set("embed", "1");
+      } else if (config.embedded) {
+        return safeRedirect(res, new URL("/espaco/?" + new URLSearchParams({app}), origin));
+      }
       return safeRedirect(res, target);
     }
     const session = sessionHash(req);

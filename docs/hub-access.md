@@ -41,6 +41,10 @@ Em produção, um aplicativo Vercel registrado pode usar o token OIDC da própri
 
 Para homologar um aplicativo Vercel registrado, publique seus endpoints e use a URL inicial registrada com uma conta do Hub que tenha o vínculo correspondente. Confirme o callback, a sessão nativa, as unidades permitidas e a revogação. Após homologar, inclua o identificador do aplicativo em `enabledLaunchApps`, em `lib/hub-app-oidc.js`, para liberar sua abertura pela área de trabalho. Uma entrada válida em `HUB_APPS` continua liberando a abertura e aceita OIDC em produção quando suas URLs correspondem às registradas.
 
+Para abrir o painel dentro da área de trabalho, o aplicativo precisa aceitar `embed=1` na entrada e no callback, autorizar o enquadramento apenas pelo Hub oficial e usar cookies de sessão particionados. A entrada envia `ceo-club-hub:authorize` para a origem exata do Hub com o `challenge` PKCE e o `state`. O Hub confere a origem e a janela do painel, autoriza a partir da própria sessão e devolve o callback registrado com um código de uso único. O aplicativo valida seu `state` e troca o código no servidor pelo fluxo de SSO existente.
+
+Ative `embeddedLaunchApps` para o aplicativo de produção após verificar a entrada, a navegação e a sessão no painel. Em `HUB_APPS`, a opção `embedded: true` habilita esse fluxo para um ambiente configurado. O painel mantém os atalhos do Hub e usa a cor do aplicativo selecionado.
+
 Execute `npm ci && npm test` para testar o endpoint e a migração com uma instância PostgreSQL em memória. Os testes usam uma aprovação de chamado simulada e exercitam as transações reais de senha, vínculo e sessão.
 
 Para vincular um perfil existente, selecione a empresa, a lotação e o setor e use **Buscar perfil pelo primeiro nome**. A busca percorre as unidades conectadas da empresa. Confira o nome completo, o aplicativo, o papel e as unidades antes de vincular. O Hub guarda o identificador do cadastro existente para reaproveitar suas permissões e histórico. Use **Novo perfil neste aplicativo** quando a pessoa ainda não tiver cadastro no sistema.

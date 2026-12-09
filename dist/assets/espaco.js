@@ -28,6 +28,8 @@ function logo(id) {
 
 function installFramePolicy() {
   const origins = new Set();
+  const grant = grants.get(appId);
+  if (!support && grant?.embedded && grant.origin) origins.add(grant.origin);
   if (support && tab === "integracoes" && (params.get("sistema") ?? params.get("ferramenta")) === "lyvra" && user?.isSupport) {
     origins.add("https://www.facebook.com");
     origins.add("https://web.facebook.com");
@@ -60,7 +62,7 @@ function openHome() {
   const grid = element("div", "app-grid");
   for (const [id, definition] of Object.entries(applications)) {
     if (id === "central" || !grants.has(id)) continue;
-    const available = grants.get(id).ready;
+    const available = grants.get(id).ready && grants.get(id).embedded;
     const card = available ? link(appHref(id), "", "app-card") : element("article", "app-card unavailable");
     const info = element("div", "app-info");
     info.append(element("strong", "", definition.name), element("span", "", definition.description));
@@ -88,19 +90,108 @@ function openApplication() {
   entry.append(logo(appId));
   panel.append(entry);
 
-  if (!grant.ready) {
-    entry.append(heading(app.name, "A entrada pelo Hub ainda não foi ativada para este aplicativo."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
+  if (!grant.ready || !grant.embedded || !grant.origin) {
+    entry.append(heading(app.name, "O painel deste aplicativo ainda não está disponível dentro do Hub."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
     return;
   }
+  mountAppPanel(app, grant, entry);
+}
 
+function mountAppPanel(app, grant, entry) {
   const status = element("p", "app-entry-status", "Abrindo sua área de trabalho…");
   status.setAttribute("role", "status");
-  const target = "/api/hub?" + new URLSearchParams({action:"launch", app:appId});
-  const back = link("/espaco/", "Voltar à área de trabalho", "secondary");
-  entry.append(heading(app.name), status, back);
-  const handoff = window.setTimeout(() => location.replace(target),
-    matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260);
-  back.addEventListener("click", () => clearTimeout(handoff));
+  entry.append(heading(app.name), status);
+
+  const frame = element("iframe", "app-frame");
+  frame.title = "Painel do " + app.name;
+  frame.referrerPolicy = "no-referrer";
+  const sandbox = ["allow-same-origin", "allow-scripts", "allow-forms", "allow-modals", "allow-downloads", "allow-popups"];
+  if (appId === "lyvra") sandbox.push("allow-popups-to-escape-sandbox");
+  frame.setAttribute("sandbox", sandbox.join(" "));
+  frame.hidden = true;
+
+  const tickets = "/suporte/?" + new URLSearchParams({aba: "chamados", sistema: appId});
+  const newTicket = "/suporte/?" + new URLSearchParams({novo: "1", sistema: appId});
+  const stop = () => {
+    window.removeEventListener("message", receiveMessage);
+    clearTimeout(timeout);
+  };
+  const fail = (message, signedOut = false) => {
+    stop();
+    frame.remove();
+    entry.hidden = false;
+    status.textContent = message;
+    entry.append(signedOut ? link(loginPath(appHref(appId)), "Entrar no Hub", "primary") : link(appHref(appId), "Tentar novamente", "secondary"),
+      link(newTicket, "Falar com suporte", "subtle-link"));
+  };
+  let authorizing = false;
+  let openingPanel = false;
+  let supportChallenge = false;
+
+  async function receiveMessage(event) {
+    if (event.origin !== grant.origin || event.source !== frame.contentWindow || !event.data) return;
+    const {type, challenge, state, code, app: nextApp, unit, handoff} = event.data;
+    try {
+      if (!authorizing && type === "ceo-club-hub:authorize") {
+        authorizing = true;
+        const result = await api("authorize-embed", {app: appId, challenge, state});
+        if (!frame.isConnected) return;
+        const callback = new URL(result.callback);
+        if (callback.origin !== grant.origin || callback.searchParams.get("embed") !== "1") throw new Error();
+        openingPanel = true;
+        frame.src = callback.href;
+      } else if (openingPanel && type === "ceo-club-hub:ready") {
+        clearTimeout(timeout);
+        entry.hidden = true;
+        frame.hidden = false;
+      } else if (type === "ceo-club-hub:unavailable") {
+        fail("Não foi possível iniciar a sessão do aplicativo pelo Hub.");
+      } else if (openingPanel && type === "ceo-club-hub:workspace") {
+        location.assign("/espaco/");
+      } else if (openingPanel && type === "ceo-club-hub:support") {
+        location.assign(newTicket);
+      } else if (openingPanel && type === "ceo-club-hub:tickets") {
+        location.assign(tickets);
+      } else if (openingPanel && type === "ceo-club-hub:application" &&
+          ["avera", "nezva"].includes(appId) && ["avera", "nezva"].includes(nextApp) && grants.get(nextApp)?.ready) {
+        location.assign(appHref(nextApp));
+      } else if (openingPanel && appId === "avera" && user.isSupport && type === "ceo-club-hub:avera-operations") {
+        location.assign("/suporte/?aba=operacao-avera");
+      } else if (openingPanel && appId === "nezva" && type === "ceo-club-hub:dentist-request" &&
+          ["salto", "sorocaba"].includes(unit) && typeof handoff === "string" && /^[\w-]{43}$/.test(handoff)) {
+        const query = new URLSearchParams({novo: "1", sistema: "nezva", tipo: "cadastro_dentista", unidade: unit});
+        location.assign("/suporte/?" + query + "#handoff=" + handoff);
+      } else if (openingPanel && appId === "mentoria" && type === "ceo-club-hub:mentoria-support") {
+        if (centralTickets) return location.assign(tickets);
+        if (supportChallenge) return;
+        supportChallenge = true;
+        const result = await mentoriaSupportRequest("embed-entry", {});
+        frame.contentWindow?.postMessage({type: "ceo-club-hub:mentoria-support-challenge", challenge: result.challenge}, grant.origin);
+      } else if (supportChallenge && type === "ceo-club-hub:mentoria-support-code") {
+        supportChallenge = false;
+        const result = await mentoriaSupportRequest("exchange", {code});
+        const target = new URL(result.next, location.origin);
+        if (target.origin !== location.origin || target.pathname !== "/suporte/") throw new Error();
+        location.assign(target.pathname + target.search);
+      }
+    } catch (error) {
+      if (frame.isConnected) fail(error.status ? error.message : "Não foi possível abrir o painel pelo Hub.", error.status === 401);
+    }
+  }
+
+  const timeout = setTimeout(() => fail("O painel está demorando para responder."), 25000);
+  window.addEventListener("message", receiveMessage);
+  frame.src = "/api/hub?" + new URLSearchParams({action: "launch", app: appId, embed: "1"});
+  panel.append(frame);
+}
+
+async function mentoriaSupportRequest(action, body) {
+  const response = await fetch("/api/central-support?mentoria=" + action, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), cache: "no-store", redirect: "error"
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Não foi possível acessar a Central pela Mentoria.");
+  return result;
 }
 
 function ticketStaff() {
@@ -117,11 +208,7 @@ async function resolveMentoria() {
     const code = location.hash.slice("#mentoria=".length);
     history.replaceState(null, "", location.pathname + location.search);
     try {
-      const response = await fetch("/api/central-support?mentoria=exchange", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code}), cache: "no-store"
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Entre novamente com a conta da Mentoria.");
+      const result = await mentoriaSupportRequest("exchange", {code});
       const target = new URL(result.next, location.origin);
       if (target.origin !== location.origin || target.pathname !== "/suporte/") throw new Error("Retorno da Central inválido.");
       location.replace(target.href);
