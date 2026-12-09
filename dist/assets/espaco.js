@@ -85,6 +85,10 @@ function openApplication() {
   setTitle(app.name);
   $("#work").dataset.app = appId;
   $("#work").classList.add("with-app");
+  const logout = $("#logout");
+  logout.className = "rail-link rail-logout";
+  logout.setAttribute("aria-label", "Sair do Hub");
+  $("#rail-support").after(logout);
   const entry = element("section", "app-entry");
   entry.append(logo(appId));
   panel.append(entry);
