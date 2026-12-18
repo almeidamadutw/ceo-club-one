@@ -9,6 +9,7 @@ const sectorApps = {
 const roleNames = {member:"Equipe", leader:"Liderança", support:"Suporte", requester:"Solicitante", approver:"Aprovador", operator:"Operação", admin:"Administração", rh:"RH", ceo:"CEO", laboratorio:"Laboratório"};
 const alphabetical = (a,b) => a.localeCompare(b,"pt-BR",{sensitivity:"base"});
 const sectorsInOrder = Object.keys(sectorApps).sort(alphabetical);
+const administrative = "Administrativo / Clínico";
 function sectorsAllow(sectors, app) {
   return sectors.some(sector => Object.hasOwn(sectorApps,sector) && (app === "central" || !sectorApps[sector] || sectorApps[sector].includes(app)));
 }
@@ -343,6 +344,9 @@ export async function showAccess(parent, params) {
   const centralSummary = element("summary");
   centralOptions.append(centralSummary,element("p","hint","Vincule um perfil à Central se a pessoa precisar acompanhar ou atender chamados. Os aplicativos podem ser liberados separadamente."));
   const rows = new Map();
+  const nezvaHint = element("p","hint");
+  nezvaHint.setAttribute("aria-live","polite");
+  let nezvaManual = false;
   let directories = {};
   const usesDirectory = id => searchBranches(id,lookupScope()).length > 0 && (directories[id] ?? directoryApps.has(id));
   function selectProfile(app,value) {
@@ -360,6 +364,8 @@ export async function showAccess(parent, params) {
     row.units.value = row.selection.units.join(", ");
     row.syncChecks();
     row.update();
+    if (app === "nezva") nezvaManual = true;
+    if (app === "nezva" || app === "avera") applySectors();
     updateTicketHelp();
   }
   const picker = makePicker(selectProfile,app => {
@@ -450,7 +456,7 @@ export async function showAccess(parent, params) {
     later.onclick = () => {
       if (id === "central") return skipCentral();
       toggle.checked = false;
-      update();
+      toggle.dispatchEvent(new Event("change",{bubbles:true}));
       toggle.focus();
     };
     existingFields.append(picked,pick,guidance,later);
@@ -541,6 +547,40 @@ export async function showAccess(parent, params) {
   const appAllowed = (sectors,id,row) => sectorsAllow(sectors,id) &&
     (Boolean(row.mode.dataset.saved) || (id === "sterya" ? Boolean(steryaScope().tenantId && steryaScope().unitIds.length)
       : fixedUnits[id] ? searchBranches(id,lookupScope()).length > 0 : mappedUnits(id,lookupScope().companyBranches).length > 0));
+  const nezva = rows.get("nezva");
+  const avera = rows.get("avera");
+  // AVERA and NEZVA share a native identity. An existing profile must be linked explicitly.
+  const legacyAvera = () => avera.mode.value === "existing" && avera.selection.subject &&
+    (avera.mode.dataset.saved || (avera.toggle.checked && appAllowed(selectedSectors(),"avera",avera)));
+  function suggestNezva(selected) {
+    nezvaHint.hidden = true;
+    if (formMode === "code" || nezvaManual || nezva.mode.dataset.saved ||
+        accountSectors(users.get(activeUsername)).includes(administrative)) return;
+    const branches = selected.includes(administrative) ? selectedBranches() : [];
+    const units = [...new Set(branches.map(branch => branchUnits("nezva",branch)[0]).filter(Boolean))];
+    const linkExisting = Boolean(legacyAvera());
+    nezva.toggle.checked = units.length > 0;
+    nezva.mode.value = units.length && !linkExisting ? "new" : "existing";
+    nezva.role.value = units.length && !linkExisting ? "operator" : "";
+    nezva.units.value = linkExisting ? "" : units.join(", ");
+    nezva.syncChecks();
+    if (!branches.length) return;
+    nezvaHint.hidden = false;
+    if (!units.length) {
+      nezvaHint.textContent = "Nenhuma unidade de lotação selecionada está conectada ao NEZVA.";
+      return;
+    }
+    permissions.open = true;
+    nezvaHint.textContent = linkExisting
+      ? "Esta conta já usa um perfil do AVERA. Selecione o perfil correspondente no NEZVA ou desmarque o aplicativo."
+      : "Acesso sugerido pelo setor Administrativo / Clínico · NEZVA · " +
+        profileScopeLabel({role:"operator",units},"nezva",branches) + ". Confira as permissões antes de salvar.";
+  }
+  nezva.wrapper.addEventListener("change",() => {
+    nezvaManual = true;
+    nezvaHint.hidden = true;
+  });
+  avera.wrapper.addEventListener("change",() => applySectors());
   const applySectors = () => {
     additional.hidden = !sector.value;
     centralOptions.hidden = !sector.value;
@@ -549,6 +589,7 @@ export async function showAccess(parent, params) {
       control.disabled = !sector.value || name === sector.value;
     }
     const selected = selectedSectors();
+    suggestNezva(selected);
     for (const [id,row] of rows) {
       const allowed = appAllowed(selected,id,row);
       row.wrapper.hidden = !allowed;
@@ -638,7 +679,7 @@ export async function showAccess(parent, params) {
       if (row.mode.dataset.saved || !selection.subject || (selection.selectedForName === personName(displayName.value) &&
           selection.selectedForCompany === company.value && appAllowed(sectors,id,row) && eligibleProfile(selection,id,scope))) continue;
       Object.assign(selection,{subject:"",name:"",role:"",units:[],selectedForName:"",selectedForCompany:""});
-      row.toggle.checked = false;
+      if (id !== "nezva") row.toggle.checked = false;
       row.units.value = (fixedUnits[id] || []).join(", ");
       row.syncChecks();
     }
@@ -681,7 +722,7 @@ export async function showAccess(parent, params) {
   result.hidden = true;
   result.setAttribute("role","status");
   const settings = element("fieldset","access-account-fields access-settings");
-  settings.append(fields,additional,enabledField,directorySearch,permissions);
+  settings.append(fields,additional,enabledField,directorySearch,nezvaHint,permissions);
   form.append(formHeader,settings,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,save,result);
   const roster = element("section","access-roster");
   const rosterTitle = element("h2","","Acessos cadastrados");
@@ -909,6 +950,7 @@ export async function showAccess(parent, params) {
   }
 
   function loadAccount(prefill = false) {
+    nezvaManual = false;
     result.hidden = true;
     result.replaceChildren();
     notice(status,"");
@@ -998,6 +1040,11 @@ export async function showAccess(parent, params) {
       for (const [app,row] of rows) {
         if (!appAllowed(selected,app,row) || !row.toggle.checked) continue;
         if (app === "central") centralOptions.open = true;
+        if (app === "nezva" && !row.mode.dataset.saved && row.mode.value === "new" && legacyAvera()) {
+          permissions.open = true;
+          notice(status,"O AVERA já usa um perfil existente. Vincule o perfil correspondente no NEZVA ou desmarque o aplicativo.");
+          return row.mode.focus();
+        }
         const missingProfile = row.mode.value === "existing" && !uuid.test(row.selection.subject);
         const unitProblem = row.validateUnits() || (!splitUnits(row.units.value).length && "Informe as unidades liberadas para " + applications[app].name + ".");
         if (missingProfile || unitProblem) {
@@ -1028,6 +1075,9 @@ export async function showAccess(parent, params) {
       body.displayName = displayName.value.trim();
       body.sector = sector.value;
       body.sectors = selectedSectors();
+      if (action === "create" && body.sectors.includes(administrative) && nezvaManual && !nezva.toggle.checked) {
+        body.skipNezva = true;
+      }
       if (company.value) {
         body.companyId = company.value;
         body.branchIds = selectedBranches().map(branch => branch.id);
