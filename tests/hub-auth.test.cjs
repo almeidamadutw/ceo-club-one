@@ -197,7 +197,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
     ticketId:await approve(person,"create")};
   for (const invalid of [
     {...assigned[0],subject:randomUUID()}, newGrant("central","approver",["mentoria"]), newGrant("mentoria","suporte",["mentoria"]),
-    newGrant("lyvra","membro",["salto"]), newGrant("sterya","laboratorio",["salto"],{tenantId:clinic}),
+    newGrant("lyvra","membro",["salto"],{area:"management"}), newGrant("sterya","laboratorio",["salto"],{tenantId:clinic}),
     newGrant("re-human","colaborador",["salto","sorocaba"]), newGrant("avera","member",["salto","sorocaba"]),
     newGrant("central","requester",["salto"],{mentoriaRole:"mentor"}),
     newGrant("lyvra","gestora",["salto"],{area:"invoices"}), newGrant("nezva","operator",["salto"],{nativeUserId:randomUUID()})

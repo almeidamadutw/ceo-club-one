@@ -1,15 +1,16 @@
 import {accountSectors, api, applications, canonicalUsername, element, link, normalizeTicket, notice, uuid} from "./hub-common.js";
 import {accessTicketHref, accessTicketScope} from "./hub-access-ticket.js";
+import {sectorDefaults} from "./hub-sector-defaults.mjs";
 
 const sectorApps = {
   "Administrativo / Clínico":["nezva"], "CRC / Comercial":["avera"], "Direção":null,
   "Esterilização / Protético":["sterya"], "Financeiro":["lyvra"], "Mentoria":["mentoria"],
   "RH":["re-human"], "Suporte":null
 };
-const roleNames = {member:"Equipe", leader:"Liderança", support:"Suporte", requester:"Solicitante", approver:"Aprovador", operator:"Operação", admin:"Administração", rh:"RH", ceo:"CEO", laboratorio:"Laboratório"};
+const roleNames = {member:"Equipe", membro:"Financeiro", leader:"Liderança", support:"Suporte", requester:"Solicitante", approver:"Aprovador", operator:"Operação", admin:"Administração", rh:"RH", ceo:"CEO", laboratorio:"Laboratório"};
 const alphabetical = (a,b) => a.localeCompare(b,"pt-BR",{sensitivity:"base"});
 const sectorsInOrder = Object.keys(sectorApps).sort(alphabetical);
-const administrative = "Administrativo / Clínico";
+const sharedProfiles = {avera:"nezva",nezva:"avera"};
 function sectorsAllow(sectors, app) {
   return sectors.some(sector => Object.hasOwn(sectorApps,sector) && (app === "central" || !sectorApps[sector] || sectorApps[sector].includes(app)));
 }
@@ -125,7 +126,7 @@ function steryaCatalog(tenant, lab, units, render, scope) {
   };
   laboratory.onchange = () => { lab.value = laboratory.value; };
 
-  function update(active, needsLab, preserve) {
+  function update(active, needsLab) {
     if (active && clinics === undefined && !loading) {
       loading = true;
       api("sterya-access-options").then(result => {
@@ -146,8 +147,10 @@ function steryaCatalog(tenant, lab, units, render, scope) {
       laboratory.replaceChildren(...makeChoices("Selecione", selected?.labs));
       laboratory.value = lab.value;
       laboratory.setCustomValidity(displayLab && selected && !selected.labs.length ? "A clínica ainda não tem laboratórios ativos." : "");
-      unitNames.textContent = selected ? "Unidades da clínica: " + selected.units.map(unit => unit.name).join(", ") : "";
-      if (selected && (!preserve || !units.value)) units.value = selected.units.map(unit => unit.id).join(", ");
+      // A saved permission can cover fewer units than the catalog.
+      const assigned = splitUnits(units.value);
+      unitNames.textContent = selected ? "Unidades vinculadas · " +
+        selected.units.filter(unit => assigned.includes(unit.id)).map(unit => unit.name).join(", ") : "";
     }
     return guided;
   }
@@ -297,10 +300,18 @@ export async function showAccess(parent, params) {
     return (selectedCompany()?.units || []).filter(branch => ids.has(branch.id));
   };
   const lookupScope = () => ({companyId:company.value,companyBranches:selectedCompany()?.units || []});
-  const steryaScope = () => ({
-    tenantId:selectedCompany()?.appTenants?.sterya,
-    unitIds:mappedUnits("sterya",lookupScope().companyBranches)
-  });
+  const rows = new Map();
+  const manualApps = new Set();
+  const skippedApps = new Set();
+  let defaults = new Map();
+  function steryaScope() {
+    const saved = rows.get("sterya")?.mode.dataset.saved;
+    const suggested = !saved && defaults.get("sterya");
+    return {
+      tenantId:suggested?.provision?.tenantId || selectedCompany()?.appTenants?.sterya,
+      unitIds:suggested?.units || mappedUnits("sterya",saved ? lookupScope().companyBranches : selectedBranches())
+    };
+  }
   function setBranches(ids = []) {
     const units = selectedCompany()?.units || [];
     branchChoices.replaceChildren();
@@ -343,10 +354,8 @@ export async function showAccess(parent, params) {
   const centralOptions = element("details");
   const centralSummary = element("summary");
   centralOptions.append(centralSummary,element("p","hint","Vincule um perfil à Central se a pessoa precisar acompanhar ou atender chamados. Os aplicativos podem ser liberados separadamente."));
-  const rows = new Map();
-  const nezvaHint = element("p","hint");
-  nezvaHint.setAttribute("aria-live","polite");
-  let nezvaManual = false;
+  const sectorHint = element("div","hint");
+  sectorHint.setAttribute("aria-live","polite");
   let directories = {};
   const usesDirectory = id => searchBranches(id,lookupScope()).length > 0 && (directories[id] ?? directoryApps.has(id));
   function selectProfile(app,value) {
@@ -363,9 +372,9 @@ export async function showAccess(parent, params) {
     if (applications[app].roles.includes(value.role)) row.role.value = value.role;
     row.units.value = row.selection.units.join(", ");
     row.syncChecks();
-    row.update();
-    if (app === "nezva") nezvaManual = true;
-    if (app === "nezva" || app === "avera") applySectors();
+    manualApps.add(app);
+    skippedApps.delete(app);
+    applySectors();
     updateTicketHelp();
   }
   const picker = makePicker(selectProfile,app => {
@@ -461,19 +470,22 @@ export async function showAccess(parent, params) {
     };
     existingFields.append(picked,pick,guidance,later);
     const extraFields = element("div","fields");
-    const area = select("area",[["","Selecione"],["collections","Cobranças"],["invoices","Notas fiscais"],["reminders","Lembretes"]]);
     const tenant = input("tenantId",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID da clínica no STERYA"});
     const lab = input("laboratoryId",{required:true,pattern:uuidFieldPattern,maxLength:36,placeholder:"ID do laboratório no STERYA"});
-    const areaField = label("Área do financeiro",area);
+    const financeNote = element("p","hint","O perfil Financeiro inclui notas fiscais, lembretes e cobranças.");
     const tenantField = label("Clínica no STERYA",tenant);
     const labField = label("Laboratório vinculado",lab);
-    area.required = true;
-    if (id === "lyvra") extraFields.append(areaField);
+    if (id === "lyvra") extraFields.append(financeNote);
     const cpe = id === "sterya" ? steryaCatalog(tenant, lab, units, () => update(), steryaScope) : null;
     if (cpe) extraFields.append(...cpe.fields,tenantField,labField);
     details.append(existingFields,grantFields,unitOptions,extraFields);
     const update = () => {
       const linked = toggle.checked && !wrapper.hidden;
+      const existingOnly = defaults.get(id)?.provision === null && !mode.dataset.saved;
+      if (existingOnly && mode.value !== "existing") {
+        mode.value = "existing";
+        role.value = selection.role;
+      }
       const isNew = mode.value === "new";
       if (id === "central") {
         const roleName = roleNames[role.value] || role.value;
@@ -481,7 +493,7 @@ export async function showAccess(parent, params) {
       }
       details.hidden = !linked;
       details.querySelectorAll("input,select,button").forEach(control => {control.disabled = !linked;});
-      mode.disabled = !linked || Boolean(mode.dataset.saved);
+      mode.disabled = !linked || Boolean(mode.dataset.saved) || existingOnly;
       existingFields.hidden = isNew;
       const configured = picker.available(id) && directories[id] !== false;
       const failed = rows.get(id)?.searchFailed;
@@ -515,19 +527,24 @@ export async function showAccess(parent, params) {
       }
       if (role.selectedOptions[0]?.disabled) role.value = "";
       if (id === "central" && isNew) role.value = "requester";
-      const showArea = linked && isNew && id === "lyvra" && role.value === "membro";
+      const showFinance = linked && showScope && id === "lyvra" && role.value === "membro";
       const showTenant = linked && isNew && id === "sterya";
       const showLab = showTenant && role.value === "laboratorio";
       const preserve = Boolean(mode.dataset.saved);
-      const guided = cpe?.update(showTenant, showLab, preserve);
-      areaField.hidden = area.disabled = !showArea;
+      if (showTenant && !preserve) {
+        const scope = steryaScope();
+        if (tenant.value !== scope.tenantId) lab.value = "";
+        tenant.value = scope.tenantId || "";
+        units.value = scope.unitIds.join(", ");
+      }
+      const guided = cpe?.update(showTenant, showLab);
       tenantField.hidden = tenant.disabled = !showTenant || guided || !preserve;
       labField.hidden = lab.disabled = !showLab || guided || !preserve;
       if (cpe) {
         units.parentElement.hidden = Boolean(guided) || (isNew && !preserve);
         units.disabled = units.disabled || guided || (isNew && !preserve);
       }
-      extraFields.hidden = !showArea && !showTenant;
+      extraFields.hidden = !showFinance && !showTenant;
       validateUnits();
     };
     mode.onchange = () => {
@@ -542,45 +559,64 @@ export async function showAccess(parent, params) {
     update();
     wrapper.append(toggleLabel,details);
     (id === "central" ? centralOptions : grants).append(wrapper);
-    rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,validateUnits,mode,area,tenant,lab,searchFailed:false});
+    rows.set(id,{wrapper,toggle,update,selection,role,units,pick,later,syncChecks,validateUnits,mode,tenant,lab,searchFailed:false});
   }
   const appAllowed = (sectors,id,row) => sectorsAllow(sectors,id) &&
     (Boolean(row.mode.dataset.saved) || (id === "sterya" ? Boolean(steryaScope().tenantId && steryaScope().unitIds.length)
       : fixedUnits[id] ? searchBranches(id,lookupScope()).length > 0 : mappedUnits(id,lookupScope().companyBranches).length > 0));
-  const nezva = rows.get("nezva");
-  const avera = rows.get("avera");
   // AVERA and NEZVA share a native identity. An existing profile must be linked explicitly.
-  const legacyAvera = () => avera.mode.value === "existing" && avera.selection.subject &&
-    (avera.mode.dataset.saved || (avera.toggle.checked && appAllowed(selectedSectors(),"avera",avera)));
-  function suggestNezva(selected) {
-    nezvaHint.hidden = true;
-    if (formMode === "code" || nezvaManual || nezva.mode.dataset.saved ||
-        accountSectors(users.get(activeUsername)).includes(administrative)) return;
-    const branches = selected.includes(administrative) ? selectedBranches() : [];
-    const units = [...new Set(branches.map(branch => branchUnits("nezva",branch)[0]).filter(Boolean))];
-    const linkExisting = Boolean(legacyAvera());
-    nezva.toggle.checked = units.length > 0;
-    nezva.mode.value = units.length && !linkExisting ? "new" : "existing";
-    nezva.role.value = units.length && !linkExisting ? "operator" : "";
-    nezva.units.value = linkExisting ? "" : units.join(", ");
-    nezva.syncChecks();
-    if (!branches.length) return;
-    nezvaHint.hidden = false;
-    if (!units.length) {
-      nezvaHint.textContent = "Nenhuma unidade de lotação selecionada está conectada ao NEZVA.";
-      return;
-    }
-    permissions.open = true;
-    nezvaHint.textContent = linkExisting
-      ? "Esta conta já usa um perfil do AVERA. Selecione o perfil correspondente no NEZVA ou desmarque o aplicativo."
-      : "Acesso sugerido pelo setor Administrativo / Clínico · NEZVA · " +
-        profileScopeLabel({role:"operator",units},"nezva",branches) + ". Confira as permissões antes de salvar.";
+  function legacySibling(id) {
+    const sibling = sharedProfiles[id];
+    const row = rows.get(sibling);
+    return row?.mode.value === "existing" && row.selection.subject &&
+      (row.mode.dataset.saved || (row.toggle.checked && appAllowed(selectedSectors(),sibling,row))) ? sibling : null;
   }
-  nezva.wrapper.addEventListener("change",() => {
-    nezvaManual = true;
-    nezvaHint.hidden = true;
-  });
-  avera.wrapper.addEventListener("change",() => applySectors());
+  function suggestSectorApps(selected) {
+    const previous = defaults;
+    const existing = accountSectors(users.get(activeUsername));
+    const added = selected.filter(name => !existing.includes(name));
+    const branches = selectedBranches();
+    const proposed = formMode === "code" || !added.length || !branches.length ? []
+      : sectorDefaults(added,selectedCompany(),branches);
+    defaults = new Map(proposed.map(grant => [grant.app,grant]));
+    const hints = [];
+    for (const [id,row] of rows) {
+      if (row.mode.dataset.saved || manualApps.has(id)) continue;
+      const grant = defaults.get(id);
+      if (!grant && !previous.has(id)) continue;
+      const sibling = legacySibling(id);
+      const create = grant?.provision && !sibling;
+      row.toggle.checked = Boolean(grant) && !skippedApps.has(id);
+      row.mode.value = create ? "new" : "existing";
+      row.role.value = create ? grant.role : "";
+      row.units.value = (create ? grant.units : fixedUnits[id] || []).join(", ");
+      row.syncChecks();
+      if (!row.toggle.checked) continue;
+      const name = applications[id].name;
+      let message = profileScopeLabel(grant,id,branches);
+      if (sibling) message = "Vincule o perfil correspondente ao cadastro do " + applications[sibling].name + ".";
+      else if (!create) message = "Selecione o perfil existente.";
+      else if (id === "avera" && grant.role === "member" && grant.units.length !== 1) message = "Selecione uma única unidade para o perfil de equipe.";
+      hints.push(element("p","",name + " · " + message));
+    }
+    if (hints.length) {
+      permissions.open = true;
+      hints.unshift(element("strong","","Acessos sugeridos pelos setores selecionados"));
+    } else if (branches.length && !defaults.size && added.some(name => sectorApps[name]?.length)) {
+      hints.push(element("p","","As lotações escolhidas não têm integração disponível para os novos setores."));
+    }
+    sectorHint.replaceChildren(...hints);
+    sectorHint.hidden = !hints.length;
+  }
+  for (const [id,row] of rows) {
+    row.wrapper.addEventListener("change",event => {
+      if (event.target === row.toggle) {
+        if (row.toggle.checked) skippedApps.delete(id);
+        else skippedApps.add(id);
+      } else manualApps.add(id);
+      applySectors();
+    });
+  }
   const applySectors = () => {
     additional.hidden = !sector.value;
     centralOptions.hidden = !sector.value;
@@ -589,7 +625,7 @@ export async function showAccess(parent, params) {
       control.disabled = !sector.value || name === sector.value;
     }
     const selected = selectedSectors();
-    suggestNezva(selected);
+    suggestSectorApps(selected);
     for (const [id,row] of rows) {
       const allowed = appAllowed(selected,id,row);
       row.wrapper.hidden = !allowed;
@@ -679,7 +715,7 @@ export async function showAccess(parent, params) {
       if (row.mode.dataset.saved || !selection.subject || (selection.selectedForName === personName(displayName.value) &&
           selection.selectedForCompany === company.value && appAllowed(sectors,id,row) && eligibleProfile(selection,id,scope))) continue;
       Object.assign(selection,{subject:"",name:"",role:"",units:[],selectedForName:"",selectedForCompany:""});
-      if (id !== "nezva") row.toggle.checked = false;
+      if (id === "central") row.toggle.checked = false;
       row.units.value = (fixedUnits[id] || []).join(", ");
       row.syncChecks();
     }
@@ -722,7 +758,7 @@ export async function showAccess(parent, params) {
   result.hidden = true;
   result.setAttribute("role","status");
   const settings = element("fieldset","access-account-fields access-settings");
-  settings.append(fields,additional,enabledField,directorySearch,nezvaHint,permissions);
+  settings.append(fields,additional,enabledField,directorySearch,sectorHint,permissions);
   form.append(formHeader,settings,label("Chamado aprovado",approvedTicket),ticketHelp,identityLabel,save,result);
   const roster = element("section","access-roster");
   const rosterTitle = element("h2","","Acessos cadastrados");
@@ -950,7 +986,9 @@ export async function showAccess(parent, params) {
   }
 
   function loadAccount(prefill = false) {
-    nezvaManual = false;
+    manualApps.clear();
+    skippedApps.clear();
+    defaults.clear();
     result.hidden = true;
     result.replaceChildren();
     notice(status,"");
@@ -994,7 +1032,6 @@ export async function showAccess(parent, params) {
       row.toggle.checked = Boolean(grant);
       row.mode.value = grant?.provision?.kind === "new" ? "new" : "existing";
       row.mode.dataset.saved = grant ? "1" : "";
-      row.area.value = grant?.provision?.area || "";
       row.tenant.value = grant?.provision?.tenantId || "";
       row.lab.value = grant?.provision?.laboratoryId || "";
       Object.assign(row.selection,{subject:grant?.subject || "",name:"",role:"",units:[],selectedForName:"",selectedForCompany:""});
@@ -1040,10 +1077,22 @@ export async function showAccess(parent, params) {
       for (const [app,row] of rows) {
         if (!appAllowed(selected,app,row) || !row.toggle.checked) continue;
         if (app === "central") centralOptions.open = true;
-        if (app === "nezva" && !row.mode.dataset.saved && row.mode.value === "new" && legacyAvera()) {
+        const sibling = legacySibling(app);
+        if (sibling && !row.mode.dataset.saved && row.mode.value === "new") {
           permissions.open = true;
-          notice(status,"O AVERA já usa um perfil existente. Vincule o perfil correspondente no NEZVA ou desmarque o aplicativo.");
+          notice(status,"O " + applications[sibling].name + " já usa um perfil existente. Vincule o perfil correspondente no " + applications[app].name + " ou desmarque o aplicativo.");
           return row.mode.focus();
+        }
+        if (sibling && row.selection.subject && row.selection.subject !== rows.get(sibling).selection.subject) {
+          permissions.open = true;
+          notice(status,"Os perfis do AVERA e do NEZVA precisam corresponder ao mesmo cadastro.");
+          return row.toggle.focus();
+        }
+        if (app === "sterya" && !row.mode.dataset.saved && row.mode.value === "new" &&
+            row.role.value === "laboratorio" && !uuid.test(row.lab.value)) {
+          permissions.open = true;
+          notice(status,"Selecione o laboratório vinculado à clínica no STERYA.");
+          return row.toggle.focus();
         }
         const missingProfile = row.mode.value === "existing" && !uuid.test(row.selection.subject);
         const unitProblem = row.validateUnits() || (!splitUnits(row.units.value).length && "Informe as unidades liberadas para " + applications[app].name + ".");
@@ -1075,8 +1124,10 @@ export async function showAccess(parent, params) {
       body.displayName = displayName.value.trim();
       body.sector = sector.value;
       body.sectors = selectedSectors();
-      if (action === "create" && body.sectors.includes(administrative) && nezvaManual && !nezva.toggle.checked) {
-        body.skipNezva = true;
+      if (action === "create") {
+        const skipped = [...skippedApps].filter(id => defaults.has(id) && !rows.get(id).toggle.checked);
+        if (skipped.length) body.skippedApps = skipped;
+        if (skipped.includes("nezva")) body.skipNezva = true;
       }
       if (company.value) {
         body.companyId = company.value;
@@ -1086,7 +1137,10 @@ export async function showAccess(parent, params) {
         const grant = {app,role:row.role.value,units:splitUnits(row.units.value)};
         if (row.mode.value === "new") {
           const provision = {kind:"new"};
-          if (!row.area.disabled) provision.area = row.area.value;
+          if (app === "lyvra" && grant.role === "membro") {
+            const saved = account?.grants?.find(item => item.app === app && item.role === "membro");
+            provision.area = saved?.provision?.area || "financeiro";
+          }
           if (app === "sterya") {
             provision.tenantId = row.tenant.value.trim();
             if (grant.role === "laboratorio") provision.laboratoryId = row.lab.value.trim();

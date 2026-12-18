@@ -2,8 +2,7 @@ import {element, link, notice, uuid} from "../hub-common.js";
 import {requestIntegration} from "../hub-integrations.js";
 import {button, section} from "./controls.js";
 
-const profiles = {membro: "Equipe", gestora: "Gestora", ceo: "CEO"};
-const areas = {invoices: "Notas fiscais", collections: "Cobrança", reminders: "Lembretes"};
+const profiles = {membro: "Financeiro", gestora: "Gestora", ceo: "CEO"};
 
 function field(title, input) {
   const label = element("label", "", title);
@@ -91,12 +90,11 @@ export async function showLyvraAccounts(container, params) {
       fullName.minLength = 2;
       fullName.maxLength = 120;
       const role = select(Object.entries(profiles));
-      const area = select(Object.entries(areas));
       const recovery = select([...byCode]);
       recovery.required = true;
       const inviteFields = element("div", "fields");
-      const areaField = field("Rotina financeira", area);
-      inviteFields.append(field("Nome", fullName), field("Perfil", role), areaField);
+      const financeNote = element("p", "hint", "O perfil Financeiro inclui notas fiscais, lembretes e cobranças.");
+      inviteFields.append(field("Nome", fullName), field("Perfil", role), financeNote);
       const unitFields = element("fieldset", "grant-units");
       unitFields.append(element("legend", "", "Unidades liberadas"));
       const choices = units.map(unit => checkbox(unit.name, unit.code));
@@ -116,7 +114,7 @@ export async function showLyvraAccounts(container, params) {
         const invite = action.value === "account-invite";
         inviteFields.hidden = unitFields.hidden = !invite;
         fullName.required = invite;
-        areaField.hidden = role.value !== "membro";
+        financeNote.hidden = role.value !== "membro";
         send.textContent = invite ? "Enviar convite" : "Enviar código de recuperação";
       }
       action.addEventListener("change", syncFields);
@@ -143,7 +141,7 @@ export async function showLyvraAccounts(container, params) {
         const input = {
           ticketId, username: username.value.trim(), recoveryUnit: recovery.value,
           identityConfirmed: identity.control.checked,
-          ...(invite ? {fullName: fullName.value.trim(), role: role.value, area: area.value, units: selected} : {}),
+          ...(invite ? {fullName: fullName.value.trim(), role: role.value, area: role.value === "membro" ? "financeiro" : "management", units: selected} : {}),
         };
         submitBusy = true;
         send.disabled = reload.disabled = true;

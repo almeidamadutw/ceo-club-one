@@ -20,13 +20,22 @@ Em **Central de Suporte → Empresas**, cadastre a empresa, seus proprietários 
 
 Em **Central de Suporte → Acessos**, filtre a lista por sistema, empresa ou unidade. **Cadastrar integrante** abre o formulário em uma tela própria. Selecione a empresa, a lotação e os setores da conta do Hub. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Permissões por aplicativo**, defina as unidades de cada sistema. A mesma conta pode ter acesso a Salto e Sorocaba no RE-HUMAN e apenas a Salto no AVERA. Salve com um chamado aprovado para o login, a empresa e a lotação do integrante.
 
-### Administrativo e NEZVA
+### Liberação por setor e unidade
 
-Ao escolher **Administrativo / Clínico** como setor principal ou adicional no cadastro, o Hub preenche **NEZVA → Operação** nas unidades de lotação conectadas. A tela mostra o perfil e as unidades antes de salvar. Confira o recorte e o chamado aprovado. A primeira abertura do NEZVA provisiona o perfil da unidade. Se o Hub já estava aberto, atualize a página para recarregar os aplicativos.
+Ao escolher o setor principal, os setores adicionais e as unidades de lotação, confira os aplicativos já marcados. A API também completa os vínculos ausentes na criação com o [mesmo mapeamento](../dist/assets/hub-sector-defaults.mjs) e consulta as unidades no diretório autorizado. O banco verifica o chamado aprovado, a empresa, os setores e as permissões antes de salvar.
 
-O suporte pode ajustar as unidades, vincular um perfil existente ou desmarcar o NEZVA para deixar a pessoa sem esse aplicativo. A API de criação completa uma permissão ausente nas versões anteriores do formulário, usando o diretório da empresa e as unidades escolhidas. A desmarcação explícita envia `skipNezva: true`. A validação do chamado, da empresa e do setor continua na transação que salva a conta. Sem unidade conectada, a conta pode permanecer apenas no Hub.
+| Setor | Aplicativo | Permissão inicial |
+| --- | --- | --- |
+| Administrativo / Clínico | NEZVA | Operação nas unidades conectadas |
+| CRC / Comercial | AVERA | Equipe em uma unidade. Se a lotação incluir mais de uma, escolha a unidade do CRC |
+| Esterilização / Protético | STERYA | Equipe nas unidades de lotação da clínica |
+| Financeiro | LYVRA | Financeiro com Lembretes, Cobranças e Notas fiscais nas unidades escolhidas |
+| RH | RE-HUMAN | RH nas unidades escolhidas |
+| Mentoria | CEO Club Mentoria | Selecione pelo nome o perfil existente e confira a função na Mentoria |
 
-Ao adicionar o setor pela primeira vez em **Gerenciar conta**, a tela também sugere o NEZVA. Edições comuns, desativações e recuperação de senha preservam a decisão anterior, inclusive uma revogação. Para quem já usa um perfil legado no AVERA, selecione explicitamente o perfil correspondente no NEZVA. O setor Administrativo não libera administração do sistema nem acesso ao AVERA.
+Nas permissões por aplicativo é possível ajustar a unidade ou selecionar um cadastro já existente. Para RH em duas unidades e CRC em uma, mantenha as duas lotações e marque só a unidade do CRC no AVERA. Se houver cadastro legado compartilhado por NEZVA e AVERA, vincule a mesma identidade em ambos. Direção e Suporte mantêm seleção explícita de permissões.
+
+Para salvar uma exceção, desmarque o aplicativo. A criação envia `skippedApps` e aceita também o campo anterior `skipNezva`. Sem unidade conectada, o Hub avisa que não há integração disponível. Ao adicionar um setor em **Gerenciar conta**, a tela aplica a mesma seleção inicial ao setor novo. Edições comuns, desativações e recuperação de senha preservam as escolhas e revogações anteriores. A primeira abertura cria os perfis novos nos aplicativos. Se o Hub já estava aberto, recarregue a página.
 
 ### Outros perfis
 
@@ -34,7 +43,7 @@ O vínculo da pessoa com a Central de Suporte é opcional. Se ela só precisa do
 
 Em um chamado aprovado para a criação ou edição da conta, o suporte pode selecionar o cadastro de um novo perfil no aplicativo. O Hub reserva o UUID desse usuário na mesma transação do vínculo. AVERA e NEZVA compartilham o mesmo UUID. Mentoria e Central também compartilham um UUID. Remover e restabelecer uma permissão conserva essa identidade.
 
-Para um novo perfil, o formulário envia `{app,role,units,provision:{kind:"new"}}`. No LYVRA, o papel `membro` precisa de uma área entre `invoices`, `collections` e `reminders`. No STERYA, informe `tenantId`. O papel `laboratorio` exige ainda `laboratoryId`. No RE-HUMAN, o colaborador recebe exatamente uma unidade. A sessão devolve o UUID reservado e as opções de provisionamento para o servidor do aplicativo, que cria o perfil no primeiro acesso, de forma idempotente e com vínculo ao ID da pessoa no Hub.
+Para um novo perfil, o formulário envia `{app,role,units,provision:{kind:"new"}}`. No LYVRA, o Hub envia `area: "financeiro"` para novos membros. Vínculos com os códigos antigos `invoices`, `collections` e `reminders` continuam funcionando e conservam sua identidade original. No STERYA, informe `tenantId`. O papel `laboratorio` exige ainda `laboratoryId`. No RE-HUMAN, o colaborador recebe exatamente uma unidade. A sessão devolve o UUID reservado e as opções de provisionamento para o servidor do aplicativo, que cria o perfil no primeiro acesso, de forma idempotente e com vínculo ao ID da pessoa no Hub.
 
 Para um cadastro existente, o suporte vincula o perfil atual. O servidor envia `provision: null` com o seu UUID. O mesmo vale quando um aplicativo irmão reutiliza uma identidade legada já vinculada. Os operadores de suporte e aprovação da Central e os perfis de suporte da Mentoria exigem vinculação de um perfil existente. Um perfil novo da Central começa como solicitante. Quando Mentoria e Central são concedidas à mesma pessoa, a resposta de entrada da Central pode indicar o papel da Mentoria a partir do vínculo autorizado.
 
@@ -61,7 +70,7 @@ Para vincular um perfil existente, selecione a empresa, a lotação e o setor e 
 
 Os scripts em `supabase/legacy-directory` instalam somente a consulta de perfis nos bancos próprios do AVERA/NEZVA, LYVRA, STERYA e RE-HUMAN. Registre um token independente por aplicativo, guarde o SHA-256 do token no banco de origem e o token correspondente no Vault da Central. A conexão no Hub referencia o segredo e a chave publicável do projeto de origem. A consulta exige uma sessão ativa do suporte do Hub e retorna somente nome, identificador, papel e unidades. A Central e a Mentoria pesquisam diretamente no banco da Central. O status do diretório independe da configuração que libera o login único em cada sistema.
 
-Em **Acessos → STERYA → Novo perfil neste aplicativo**, selecione a clínica e, para o perfil de laboratório, escolha um laboratório ativo. O Hub preenche as unidades da clínica. Reaplique `supabase/legacy-directory/sterya.sql` no projeto do STERYA para instalar o catálogo, que usa a conexão de leitura já configurada. O catálogo está limitado à Casal Odonto e às suas unidades de Salto e Sorocaba. Se o catálogo estiver indisponível ou um vínculo salvo usar identificadores fora do catálogo, o formulário oferece os campos de identificadores usados no provisionamento. Os testes com PostgreSQL local verificam a credencial, o isolamento de clínica e a exclusão de laboratórios inativos.
+Em **Acessos → STERYA → Novo perfil neste aplicativo**, selecione a clínica e, para o perfil de laboratório, escolha um laboratório ativo. O Hub preenche a lotação da equipe. Perfis legados, gestores, suporte e laboratório exigem o escopo completo da clínica. O diretório omite contas que o Hub já provisionou. Reaplique `supabase/legacy-directory/sterya.sql` no projeto do STERYA para instalar o catálogo, que usa a conexão de leitura já configurada. O catálogo está limitado à Casal Odonto e às suas unidades de Salto e Sorocaba. Se o catálogo estiver indisponível ou um vínculo salvo usar identificadores fora do catálogo, o formulário oferece os campos de identificadores usados no provisionamento. Os testes com PostgreSQL local verificam a credencial, o isolamento de clínica e a exclusão de laboratórios inativos.
 
 O chamado aprovado cobre o login, a empresa e a lotação. As permissões por aplicativo podem incluir outras unidades conectadas da mesma empresa, conforme as regras do perfil. Na lista de acessos, o filtro de unidade usa a lotação em **CEO Club Hub** e **Todos os sistemas**, e as permissões quando um aplicativo é selecionado. Papéis globais de suporte e aprovação mantêm exigência de chamado para todas as unidades. No STERYA, os papéis com alcance de clínica exigem as unidades do perfil local.
 

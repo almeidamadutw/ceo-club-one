@@ -56,6 +56,8 @@ test("the STERYA RPC excludes other tenants, unsupported scopes and inactive lab
   t.after(() => db.close());
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
+    create schema auth;
+    create table auth.users(id uuid primary key, raw_app_meta_data jsonb);
     create table public.tenants(id uuid primary key, slug text, name text);
     create table public.units(id uuid primary key, tenant_id uuid, name text);
     create table public.laboratories(id uuid primary key, tenant_id uuid, name text, active boolean);
@@ -74,6 +76,11 @@ test("the STERYA RPC excludes other tenants, unsupported scopes and inactive lab
     await tx.exec("set local role anon");
     return (await tx.query("select public.hub_sterya_access_catalog($1) as result",[value])).rows[0].result;
   });
+  const managed = randomUUID(), legacy = randomUUID();
+  await db.query("insert into public.profiles(id,tenant_id,full_name,role,active) values ($1,$2,'Teste gerido','equipe',true),($3,$2,'Teste antigo','equipe',true)",[managed,tenant,legacy]);
+  await db.query("insert into auth.users values ($1,$2)",[managed,JSON.stringify({cpe_hub_account:randomUUID()})]);
+  const found = await db.query("select subject from public.hub_search_legacy_profiles('sterya','salto','Teste',$1)",[token]);
+  assert.deepEqual(found.rows,[{subject:legacy}]);
   await assert.rejects(catalog(null), {code: "PT403"});
   await assert.rejects(catalog("c".repeat(43)), {code: "PT403"});
   assert.deepEqual(await catalog(token), [{id: tenant,name: "Casal Odonto",units: [{id: unit,name:"Salto"}],labs: [{id: lab,name:"Ativo"}]}]);
