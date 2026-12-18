@@ -20,6 +20,16 @@ Em **Central de Suporte → Empresas**, cadastre a empresa, seus proprietários 
 
 Em **Central de Suporte → Acessos**, filtre a lista por sistema, empresa ou unidade. **Cadastrar integrante** abre o formulário em uma tela própria. Selecione a empresa, a lotação e os setores da conta do Hub. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Permissões por aplicativo**, defina as unidades de cada sistema. A mesma conta pode ter acesso a Salto e Sorocaba no RE-HUMAN e apenas a Salto no AVERA. Salve com um chamado aprovado para o login, a empresa e a lotação do integrante.
 
+### Administrativo e NEZVA
+
+Ao escolher **Administrativo / Clínico** como setor principal ou adicional no cadastro, o Hub preenche **NEZVA → Operação** nas unidades de lotação conectadas. A tela mostra o perfil e as unidades antes de salvar. Confira o recorte e o chamado aprovado. A primeira abertura do NEZVA provisiona o perfil da unidade. Se o Hub já estava aberto, atualize a página para recarregar os aplicativos.
+
+O suporte pode ajustar as unidades, vincular um perfil existente ou desmarcar o NEZVA para deixar a pessoa sem esse aplicativo. A API de criação completa uma permissão ausente nas versões anteriores do formulário, usando o diretório da empresa e as unidades escolhidas. A desmarcação explícita envia `skipNezva: true`. A validação do chamado, da empresa e do setor continua na transação que salva a conta. Sem unidade conectada, a conta pode permanecer apenas no Hub.
+
+Ao adicionar o setor pela primeira vez em **Gerenciar conta**, a tela também sugere o NEZVA. Edições comuns, desativações e recuperação de senha preservam a decisão anterior, inclusive uma revogação. Para quem já usa um perfil legado no AVERA, selecione explicitamente o perfil correspondente no NEZVA. O setor Administrativo não libera administração do sistema nem acesso ao AVERA.
+
+### Outros perfis
+
 O vínculo da pessoa com a Central de Suporte é opcional. Se ela só precisa dos aplicativos do seu setor, deixe **Central de Suporte · opcional** desmarcada. O campo **Chamado aprovado** identifica a autorização do suporte para a operação.
 
 Em um chamado aprovado para a criação ou edição da conta, o suporte pode selecionar o cadastro de um novo perfil no aplicativo. O Hub reserva o UUID desse usuário na mesma transação do vínculo. AVERA e NEZVA compartilham o mesmo UUID. Mentoria e Central também compartilham um UUID. Remover e restabelecer uma permissão conserva essa identidade.

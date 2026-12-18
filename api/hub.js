@@ -2,7 +2,7 @@
 
 const { createHash } = require("node:crypto");
 const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
-const { accountCompany, companyAdmin, companyDirectory, verifyDirectoryBranch } = require("../lib/hub-companies");
+const { accountCompany, companyAdmin, companyDirectory, newAccountGrants, verifyDirectoryBranch } = require("../lib/hub-companies");
 const {
   apps, accountFields, username, uuidPattern, opaquePattern, opaque, digest, HubError, reject,
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
@@ -225,6 +225,10 @@ module.exports = async function hub(req, res) {
     const ticketId = protocol ? "CC-" + protocol[1].toUpperCase() : reference;
     const data = { sessionHash: session, ticketId, username: username(body.username) };
     if (action !== "issue-code") Object.assign(data, accountFields(body), accountCompany(body));
+    if (action === "create") data.grants = await newAccountGrants(data, session, body.skipNezva);
+    if (data.grants?.some(grant => grant.app === "nezva" && grant.units.length > 20)) {
+      reject(400, "Selecione até 20 unidades para o NEZVA.");
+    }
     if (action === "update-access") {
       if (typeof body.enabled !== "boolean") reject(400, "Confira a situação da conta.");
       return res.json({ user: await rpc(action, { ...data, enabled: body.enabled }) });

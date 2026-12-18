@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const { randomUUID, randomBytes } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
+const hub = require("../api/hub");
+const { digest, codeHash: activationHash } = require("../lib/hub-auth");
 const { PGlite } = require("@electric-sql/pglite");
 
 const pilot = "f66543ea-8f46-4a91-a2dc-f85df7b24f94";
@@ -212,6 +214,80 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await approved(external);
   await assert.rejects(access("create",{...create,username:externalLogin,ticketId:external,
     grants:[{...hr,subject:randomUUID()}]}),forbidden);
+
+  await t.test("Administrativo em Salto recebe NEZVA pela operação aprovada e abre apenas a unidade de lotação", async t => {
+    // Exercise the API and the actual approval, provisioning and exchange routines together.
+    const origin = "https://hub.example";
+    const cookie = randomBytes(32).toString("base64url");
+    await db.query("insert into hub_private.sessions values ($1,$2,now()+interval '8 hours')",[digest(cookie),support]);
+    const env = { HUB_ORIGIN:origin, HUB_SUPABASE_URL:"https://database.example", HUB_SUPABASE_SERVICE_ROLE_KEY:"fixture" };
+    for (const [key,value] of Object.entries(env)) {
+      const old = process.env[key];
+      process.env[key] = value;
+      t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old; });
+    }
+    t.mock.method(globalThis,"fetch",async (url,options) => {
+      const body = JSON.parse(options.body);
+      const name = url.pathname.split("/").at(-1);
+      assert.ok(["hub_company_directory","hub_auth_operation"].includes(name));
+      const args = name === "hub_company_directory" ? [body.p_session_hash,body.p_company_id] :
+        [body.operation,JSON.stringify(body.input)];
+      try { return Response.json(await rpc(name,args)); }
+      catch (e) { return Response.json({code:e.code,message:e.message},{status:400}); }
+    });
+    const submit = async (action,body) => {
+      const res = { statusCode:200, setHeader(){}, status(code){this.statusCode=code;return this;}, json(data){this.body=data;} };
+      await hub({method:"POST",url:"/api/hub?action="+action,headers:{origin,host:"hub.example",
+        cookie:"__Host-hub="+cookie,"content-type":"application/json"},body},res);
+      return res;
+    };
+    const sector = "Administrativo / Clínico";
+    const login = "adm-teste@ceoclubhub";
+    const ticketId = await openTicket(pilot,home.id,randomUUID(),"acesso",login);
+    const data = {username:login,displayName:"Pessoa de Teste",sector,grants:[],ticketId,
+      companyId:pilot,branchIds:[home.id],identityConfirmed:true};
+    assert.equal((await submit("create",data)).statusCode,403);
+    await approved(ticketId);
+    assert.equal((await submit("create",{...data,branchIds:[other.id]})).statusCode,403);
+    const existingAvera = {app:"avera",subject:randomUUID(),role:"member",units:["casal-odonto-salto"]};
+    const newNezva = {app:"nezva",role:"operator",units:["casal-odonto-salto"],provision:{kind:"new"}};
+    const multi = {...data,sectors:[sector,"CRC / Comercial"]};
+    for (const grants of [[existingAvera],[existingAvera,newNezva]]) {
+      assert.equal((await submit("create",{...multi,grants})).statusCode,400);
+    }
+    const created = await submit("create",data);
+    assert.equal(created.statusCode,200,created.body.error);
+    const {user,code} = created.body;
+    assert.equal(user.grants.length,1);
+    const subject = user.grants[0].subject;
+    assert.deepEqual(user.grants[0],{...newNezva,subject});
+    await access("set-password",{username:login,purpose:"activate",codeHash:activationHash(code),passwordHash:"fixture"});
+    const tokenHash=hash(), challenge="B".repeat(43), codeHash=hash();
+    await access("login",{username:login,expectedHash:"fixture",tokenHash});
+    await assert.rejects(access("authorize",{sessionHash:tokenHash,app:"avera",challenge,codeHash}),{code:"PT403"});
+    await access("authorize",{sessionHash:tokenHash,app:"nezva",challenge,codeHash});
+    const identity = await access("exchange",{app:"nezva",challenge,codeHash,tokenHash:hash()});
+    assert.equal(identity.user.id,user.id);
+    assert.deepEqual(identity.grant,user.grants[0]);
+
+    const revoke = await openTicket(pilot,home.id,randomUUID(),"troca_perfil",login);
+    await approved(revoke);
+    const edited = await submit("update-access",{...data,enabled:true,ticketId:revoke});
+    assert.deepEqual(edited.body.user.grants,[]);
+    for (const [i,extra,expected] of [
+      [1,{skipNezva:true},[]],
+      [2,{sector:"RH",sectors:["RH",sector]},[newNezva]],
+      [3,{grants:[{...newNezva,units:["casal-odonto-sorocaba"]}]},[{...newNezva,units:["casal-odonto-sorocaba"]}]],
+      [4,{sector:"RH"},[]],
+    ]) {
+      const username="adm-caso-"+i+"@ceoclubhub";
+      const ticketId=await openTicket(pilot,home.id,randomUUID(),"acesso",username);
+      await approved(ticketId);
+      const response = await submit("create",{...data,...extra,username,ticketId});
+      assert.equal(response.statusCode,200,response.body.error);
+      assert.deepEqual(response.body.user.grants.map(({subject,...grant})=>grant),expected);
+    }
+  });
 
   const supportLogin = "ti@ceoclubhub";
   const supportEdit = await openTicket(pilot,null,randomUUID(),"troca_perfil",supportLogin);
