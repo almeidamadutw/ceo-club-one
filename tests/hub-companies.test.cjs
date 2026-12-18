@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const { randomUUID, randomBytes } = require("node:crypto");
-const { readFileSync } = require("node:fs");
+const { readFileSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
 const { test } = require("node:test");
 const hub = require("../api/hub");
 const { digest, codeHash: activationHash } = require("../lib/hub-auth");
@@ -18,7 +19,7 @@ const fields = {
   units:[{name:"Unidade Centro",address:{city:"São Paulo",state:"SP"},manager:{name:"Gestora Simulada",email:"gerencia@example.com"}}],
 };
 
-test("company onboarding scopes tickets and accounts without exposing private data or implicitly granting apps", async t => {
+test("company onboarding scopes tickets and accounts without exposing private data or granting disconnected apps", async t => {
   const db = await PGlite.create();
   t.after(() => db.close());
   const support = randomUUID(), approver = randomUUID(), forwarder = randomUUID(), session = hash();
@@ -93,7 +94,10 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await db.exec(migration("20261207172408_hub_rh_assignment_scope"));
   await db.exec(migration("20261207173301_hub_verified_native_rh_scope"));
   await db.exec(migration("20261207175459_hub_company_application_scope"));
-
+  const migrations = join(__dirname,"../supabase/migrations");
+  const unifiedFinance = readdirSync(migrations).filter(name => /^\d+_hub_unified_finance\.sql$/.test(name));
+  assert.equal(unifiedFinance.length,1,"Confira a migração hub_unified_finance");
+  await db.exec(readFileSync(join(migrations,unifiedFinance[0]),"utf8"));
 
   const [known] = await directory();
   assert.equal(known.id,pilot);
@@ -215,7 +219,7 @@ test("company onboarding scopes tickets and accounts without exposing private da
   await assert.rejects(access("create",{...create,username:externalLogin,ticketId:external,
     grants:[{...hr,subject:randomUUID()}]}),forbidden);
 
-  await t.test("Administrativo em Salto recebe NEZVA pela operação aprovada e abre apenas a unidade de lotação", async t => {
+  await t.test("Hub aplica os vínculos do setor na criação aprovada e preserva escolhas explícitas", async t => {
     // Exercise the API and the actual approval, provisioning and exchange routines together.
     const origin = "https://hub.example";
     const cookie = randomBytes(32).toString("base64url");
@@ -251,8 +255,9 @@ test("company onboarding scopes tickets and accounts without exposing private da
     assert.equal((await submit("create",{...data,branchIds:[other.id]})).statusCode,403);
     const existingAvera = {app:"avera",subject:randomUUID(),role:"member",units:["casal-odonto-salto"]};
     const newNezva = {app:"nezva",role:"operator",units:["casal-odonto-salto"],provision:{kind:"new"}};
+    const existingNezva = {app:"nezva",subject:randomUUID(),role:"operator",units:["casal-odonto-salto"]};
     const multi = {...data,sectors:[sector,"CRC / Comercial"]};
-    for (const grants of [[existingAvera],[existingAvera,newNezva]]) {
+    for (const grants of [[existingAvera],[existingAvera,newNezva],[existingNezva],[existingAvera,existingNezva]]) {
       assert.equal((await submit("create",{...multi,grants})).statusCode,400);
     }
     const created = await submit("create",data);
@@ -274,11 +279,25 @@ test("company onboarding scopes tickets and accounts without exposing private da
     await approved(revoke);
     const edited = await submit("update-access",{...data,enabled:true,ticketId:revoke});
     assert.deepEqual(edited.body.user.grants,[]);
+    const cpe = "Esterilização / Protético";
+    const crc = "CRC / Comercial";
+    const saltoRh = {app:"re-human",role:"rh",units:["salto"],provision:{kind:"new"}};
+    const saltoCrc = {app:"avera",role:"member",units:["casal-odonto-salto"],provision:{kind:"new"}};
+    const saltoCpe = {app:"sterya",role:"equipe",units:staffPilot.units.find(unit=>unit.id===home.id).appUnits.sterya,
+      provision:{kind:"new",tenantId:staffPilot.appTenants.sterya}};
+    assert.equal(saltoCpe.units.length,1);
     for (const [i,extra,expected] of [
       [1,{skipNezva:true},[]],
-      [2,{sector:"RH",sectors:["RH",sector]},[newNezva]],
+      [2,{sector:"RH",sectors:["RH",sector]},[newNezva,saltoRh]],
       [3,{grants:[{...newNezva,units:["casal-odonto-sorocaba"]}]},[{...newNezva,units:["casal-odonto-sorocaba"]}]],
-      [4,{sector:"RH"},[]],
+      [4,{sector:"RH"},[saltoRh]],
+      [5,{sector:cpe},[saltoCpe]],
+      [6,{sector:cpe,sectors:[cpe,crc]},[saltoCrc,saltoCpe]],
+      [7,{sector:cpe,sectors:[cpe,crc,"RH"],skippedApps:["sterya","re-human"]},[saltoCrc]],
+      [8,{sector:"Financeiro",skippedApps:["lyvra"]},[]],
+      [9,{sector:"RH",sectors:["RH",crc],grants:[newRh]},[saltoCrc,newRh]],
+      [10,{sector:"Direção"},[]],
+      [11,{sector:"Suporte"},[]],
     ]) {
       const username="adm-caso-"+i+"@ceoclubhub";
       const ticketId=await openTicket(pilot,home.id,randomUUID(),"acesso",username);
@@ -287,6 +306,92 @@ test("company onboarding scopes tickets and accounts without exposing private da
       assert.equal(response.statusCode,200,response.body.error);
       assert.deepEqual(response.body.user.grants.map(({subject,...grant})=>grant),expected);
     }
+
+    const financeMember = {app:"lyvra",role:"membro",units:["salto"],provision:{kind:"new",area:"financeiro"}};
+    await t.test("Financeiro abre o LYVRA unificado em Salto sem escolha de área", async () => {
+      const username="financeiro-teste@ceoclubhub";
+      const ticketId=await openTicket(pilot,home.id,randomUUID(),"acesso",username);
+      await approved(ticketId);
+      const finance = {...data,username,ticketId,sector:"Financeiro"};
+      const invalid = {...financeMember,provision:{kind:"new",area:"desconhecida"}};
+      assert.equal((await submit("create",{...finance,grants:[invalid]})).statusCode,400);
+      assert.equal((await db.query("select 1 from hub_private.ticket_executions where ticket_id=$1",[ticketId])).rows.length,0);
+      const saved = await submit("create",finance);
+      assert.equal(saved.statusCode,200,saved.body.error);
+      assert.deepEqual(saved.body.user.grants.map(({subject,...grant})=>grant),[financeMember]);
+      await access("set-password",{username,purpose:"activate",codeHash:activationHash(saved.body.code),passwordHash:"fixture"});
+      const tokenHash=hash(), challenge="C".repeat(43), codeHash=hash();
+      await access("login",{username,expectedHash:"fixture",tokenHash});
+      await assert.rejects(access("authorize",{sessionHash:tokenHash,app:"re-human",challenge,codeHash}),{code:"PT403"});
+      await access("authorize",{sessionHash:tokenHash,app:"lyvra",challenge,codeHash});
+      const identity = await access("exchange",{app:"lyvra",challenge,codeHash,tokenHash:hash()});
+      assert.deepEqual(identity.grant,saved.body.user.grants[0]);
+    });
+
+    await t.test("Financeiro pode cobrir duas unidades, sozinho ou com RH e escopos distintos", async () => {
+      const units=["salto","sorocaba"];
+      const both={...financeMember,units};
+      for (const [suffix,extra,expected] of [
+        ["duplo",{},[both]],
+        ["sem-area",{grants:[{...both,provision:{kind:"new"}}]},[both]],
+        ["rh",{sectors:["Financeiro","RH"]},[both,{...saltoRh,units}]],
+        ["restrito",{sector:"RH",sectors:["RH","Financeiro"],grants:[financeMember]},[financeMember,{...saltoRh,units}]],
+      ]) {
+        const username="financeiro-"+suffix+"@ceoclubhub";
+        const ticketId=await openTicket(pilot,null,randomUUID(),"acesso",username);
+        await approved(ticketId);
+        const saved=await submit("create",{...data,username,ticketId,sector:"Financeiro",branchIds:[home.id,other.id],...extra});
+        assert.equal(saved.statusCode,200,saved.body.error);
+        assert.deepEqual(saved.body.user.grants.map(({subject,...grant})=>grant),expected);
+      }
+    });
+
+    await t.test("os três códigos de área anteriores continuam aceitos para membros do LYVRA", async () => {
+      for (const area of ["invoices","collections","reminders"]) {
+        const username="legado-"+area+"@ceoclubhub";
+        const ticketId=await openTicket(pilot,home.id,randomUUID(),"acesso",username);
+        await approved(ticketId);
+        const legacy={...financeMember,provision:{kind:"new",area}};
+        const saved=await submit("create",{...data,username,ticketId,sector:"Financeiro",grants:[legacy]});
+        assert.equal(saved.statusCode,200,saved.body.error);
+        assert.deepEqual(saved.body.user.grants.map(({subject,...grant})=>grant),[legacy]);
+      }
+    });
+
+    await t.test("CRC com duas lotações exige uma unidade explícita e mantém RH nas duas", async () => {
+      const username="multiplas-unidades@ceoclubhub";
+      const ticketId=await openTicket(pilot,null,randomUUID(),"acesso",username);
+      await approved(ticketId);
+      const multiUnit = {...data,username,ticketId,sector:crc,sectors:[crc,"RH"],branchIds:[home.id,other.id]};
+      const noUnit = await submit("create",multiUnit);
+      assert.equal(noUnit.statusCode,400);
+      assert.match(noUnit.body.error,/unidade.*AVERA/i);
+      const saved = await submit("create",{...multiUnit,grants:[saltoCrc]});
+      assert.equal(saved.statusCode,200,saved.body.error);
+      assert.deepEqual(saved.body.user.grants.map(({subject,...grant})=>grant),
+        [saltoCrc,{...saltoRh,units:["salto","sorocaba"]}]);
+    });
+
+    await t.test("Mentoria aguarda a escolha de um perfil existente", async () => {
+      const username="mentoria-teste@ceoclubhub";
+      const ticketId=await openTicket(pilot,home.id,randomUUID(),"acesso",username);
+      await approved(ticketId);
+      const payload = {...data,username,ticketId,sector:"Mentoria"};
+      const newProfile = {app:"mentoria",role:"mentor",units:["mentoria"],provision:{kind:"new"}};
+      for (const grants of [[],[newProfile]]) {
+        const incomplete = await submit("create",{...payload,grants});
+        assert.equal(incomplete.statusCode,400);
+        assert.match(incomplete.body.error,/perfil existente.*Mentoria/i);
+      }
+      const noNative = await submit("create",{...payload,grants:[
+        {app:"mentoria",role:"mentorado",units:["mentoria"],provision:{kind:"new"}}]});
+      assert.equal(noNative.statusCode,400);
+      assert.match(noNative.body.error,/perfil existente.*Mentoria/i);
+      const existing = {app:"mentoria",role:"mentorado",units:["mentoria"],subject:randomUUID()};
+      const saved = await submit("create",{...payload,grants:[existing]});
+      assert.equal(saved.statusCode,200,saved.body.error);
+      assert.deepEqual(saved.body.user.grants,[{...existing,provision:null}]);
+    });
   });
 
   const supportLogin = "ti@ceoclubhub";

@@ -39,7 +39,8 @@ begin
         case when lower(trim(u.name)) in ('salto','salto de pirapora') then 'salto' else null end)) as matches
     from public.units u where u.tenant_id=p.tenant_id
   ) scope
-  where p.active and scope.matches and (p.role<>'laboratorio' or exists (
+  where p.active and not exists (select 1 from auth.users managed where managed.id=p.id and managed.raw_app_meta_data ? 'cpe_hub_account')
+    and scope.matches and (p.role<>'laboratorio' or exists (
     select 1 from public.laboratories l where l.id=p.laboratory_id and l.tenant_id=p.tenant_id and l.active
   ))
     and (strpos(lower(p.full_name),term)>0 or strpos(lower(coalesce(p.username,'')),term)>0)
@@ -49,8 +50,7 @@ $function$;
 revoke all on function public.hub_search_legacy_profiles(text,text,text,text) from public, anon, authenticated, service_role;
 grant execute on function public.hub_search_legacy_profiles(text,text,text,text) to anon;
 
--- The CPE role covers a whole tenant. Only offer clinics fully inside the Hub's
--- support scope, along with their units and currently active laboratories.
+-- The catalog lists eligible clinics. Hub-managed team members receive only their assigned units.
 create or replace function public.hub_sterya_access_catalog(p_token text)
 returns jsonb
 language plpgsql stable security definer set search_path = '' as $function$
