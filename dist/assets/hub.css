@@ -173,6 +173,9 @@ a.app-card:hover { background:#f2f6fb; border-color:#9eafc6; }
 .grant .fields { padding:.2rem 0 .35rem; }
 .grant input:disabled { opacity:.65; }
 .grant-details { display:grid; gap:.7rem; }
+.grant-training { padding:.7rem .85rem; background:#f2f6fc; border-radius:.45rem; }
+.grant-training .check { font-weight:620; cursor:pointer; }
+.grant-training .hint { margin:.18rem 0 0 2rem; font-size:.87rem; }
 .admin-box details summary { cursor:pointer; font-weight:600; }
 .admin-box details[open] summary { margin-bottom:.6rem; }
 .code-box { padding:1rem; display:grid; gap:.5rem; border-radius:.45rem; background:#edf4ff; color:#142f56; overflow-wrap:anywhere; }
