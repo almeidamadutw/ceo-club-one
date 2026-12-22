@@ -1,5 +1,7 @@
 import {accountSectors, applications, api, element, isApp, link, loginPath, notice} from "./hub-common.js";
 
+import {accessTicketHref} from "./hub-access-ticket.js";
+
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
 const support = location.pathname.startsWith("/suporte");
@@ -76,13 +78,23 @@ function openHome() {
 
 function openApplication() {
   const grant = grants.get(appId);
-  if (!isApp(appId) || !grant || appId === "central") {
+  if (!isApp(appId) || appId === "central") {
     setTitle("Aplicativo indisponível");
     panel.append(heading("Acesso indisponível", "Seu setor não tem acesso a este aplicativo."), link("/espaco/", "Voltar à área de trabalho", "secondary"));
     return;
   }
   const app = applications[appId];
   setTitle(app.name);
+  if (!grant) {
+    const actions = element("div", "actions");
+    actions.append(
+      link(accessTicketHref({mode:"edit", enabled:true, username:user.username}), "Solicitar acesso", "primary"),
+      link("/espaco/", "Voltar à área de trabalho", "secondary")
+    );
+    panel.append(heading("Solicitar acesso ao " + app.name,
+      "O " + app.name + " ainda não está liberado para sua conta. Para pedir a liberação, informe o aplicativo e as unidades no chamado."), actions);
+    return;
+  }
   $("#work").dataset.app = appId;
   $("#work").classList.add("with-app");
   const logout = $("#logout");

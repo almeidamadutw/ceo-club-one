@@ -2,6 +2,14 @@
 
 O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda o login, o setor principal, os setores adicionais e os vínculos aprovados com cada aplicativo. O conjunto de setores determina quais aplicativos podem ser vinculados. Cada vínculo identifica o perfil local por UUID, o papel e as unidades permitidas. As unidades devem usar o identificador estável que o aplicativo valida. Um array vazio não concede acesso a dados de unidades. A autorização operacional continua sendo verificada no sistema que atende a requisição.
 
+## Favoritos dos aplicativos
+
+A entrada do AVERA, NEZVA, LYVRA e STERYA usa `/espaco/?app=` com a chave do aplicativo. Se o Hub pedir a identificação, o nome do aplicativo aparece antes do login. Quem ainda não tiver uma conta pode abrir o formulário de solicitação. Se a conta já existir e não tiver o vínculo, **Solicitar acesso** abre a opção de alterar o perfil ou a unidade. A pessoa deve informar no chamado qual aplicativo e quais unidades precisa acessar. Só o envio explícito registra um pedido. Valem as aprovações e permissões da Central.
+
+## Avisos de divergência nos aplicativos
+
+Ao mostrar **Com divergência**, explique o motivo registrado no próprio item. A explicação deve estar disponível ao passar o mouse, ao focar com o teclado e ao tocar na tela. Não exiba informações privadas na justificativa. Quando a origem não fornecer detalhes, indique o que a equipe precisa conferir.
+
 ## Instalação no projeto da Central
 
 1. Instale as migrações de `supabase/migrations` em ordem no banco que já hospeda a Central. A primeira migração utiliza `public.central_suporte_role(uuid)`. A segunda utiliza as funções de chamado, decisão e auditoria da Central. A terceira instala a reserva de identidades nativas e verifica os vínculos anteriores entre sistemas que compartilham usuários. O schema `hub_private` deve ficar fora da lista de schemas expostos pela Data API.

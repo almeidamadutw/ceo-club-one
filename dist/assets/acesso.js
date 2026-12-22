@@ -1,4 +1,4 @@
-import {api, canonicalUsername, notice, safeNext} from "./hub-common.js";
+import {api, applications, canonicalUsername, isApp, notice, safeNext} from "./hub-common.js";
 
 const $ = selector => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
@@ -6,10 +6,13 @@ const mode = query.get("modo");
 const action = ({ativar: "activate", senha: "reset"})[mode] || "login";
 const changing = action !== "login";
 const lyvra = changing && query.get("sistema") === "lyvra";
-const lyvraOrigin = "https://lyvrafinanceiro.com.br/";
+const lyvraOrigin = "/espaco/?app=lyvra";
 const form = $("#login");
 const status = $("#notice");
 const next = safeNext(query.get("next"));
+const destination = new URL(next, location.origin);
+const app = destination.pathname === "/espaco/" ? destination.searchParams.get("app") : null;
+const requested = isApp(app) && app !== "central" ? applications[app].name : "";
 const copy = {
   login: ["Área de acesso", "Entre com seu usuário do CEO Club Hub.", "Entrar"],
   activate: ["Ativar acesso", "Use o código de ativação entregue pelo suporte para criar sua senha.", "Ativar acesso"],
@@ -18,6 +21,11 @@ const copy = {
 const [title, intro, button] = copy[action];
 $("#title").textContent = lyvra ? title + " do LYVRA" : title;
 $("#intro").textContent = lyvra ? "Use o código de oito dígitos enviado à caixa responsável pela sua unidade." : intro;
+if (requested && !changing && query.get("sair") !== "1") {
+  $("#intro").textContent = "Entre com seu usuário do CEO Club Hub para abrir o " + requested + ".";
+  $("#contact").href = "/suporte/?novo=1&sistema=cc-one&categoria=acesso";
+  $("#contact").textContent = "Ainda não tenho conta no Hub";
+}
 document.title = $("#title").textContent + " | CEO Club Hub";
 $("#submit").textContent = button;
 $("#recover").hidden = changing;
@@ -76,7 +84,7 @@ async function changeLyvraPassword(values) {
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.ok !== true) throw new Error(result?.error || "O LYVRA não confirmou a operação.");
   form.reset();
-  notice(status, "Senha salva. Entre no LYVRA com seu usuário.", true);
+  notice(status, "Senha salva. Use sua conta do Hub para abrir o LYVRA.", true);
   form.replaceChildren(status, Object.assign(document.createElement("a"), {
     href: lyvraOrigin, textContent: "Entrar no LYVRA", className: "primary",
   }));
