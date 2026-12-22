@@ -98,6 +98,11 @@ test("company onboarding scopes tickets and accounts without exposing private da
   const unifiedFinance = readdirSync(migrations).filter(name => /^\d+_hub_unified_finance\.sql$/.test(name));
   assert.equal(unifiedFinance.length,1,"Confira a migração hub_unified_finance");
   await db.exec(readFileSync(join(migrations,unifiedFinance[0]),"utf8"));
+  const training = readdirSync(migrations).filter(name => /^\d+_hub_nezva_training_tips\.sql$/.test(name));
+  assert.equal(training.length,1);
+  const trainingSQL = readFileSync(join(migrations,training[0]),"utf8");
+  await db.exec(trainingSQL);
+  await db.exec(trainingSQL);
 
   const [known] = await directory();
   assert.equal(known.id,pilot);
@@ -265,7 +270,7 @@ test("company onboarding scopes tickets and accounts without exposing private da
     const {user,code} = created.body;
     assert.equal(user.grants.length,1);
     const subject = user.grants[0].subject;
-    assert.deepEqual(user.grants[0],{...newNezva,subject});
+    assert.deepEqual(user.grants[0],{...newNezva,subject,trainingTips:false});
     await access("set-password",{username:login,purpose:"activate",codeHash:activationHash(code),passwordHash:"fixture"});
     const tokenHash=hash(), challenge="B".repeat(43), codeHash=hash();
     await access("login",{username:login,expectedHash:"fixture",tokenHash});
@@ -274,6 +279,48 @@ test("company onboarding scopes tickets and accounts without exposing private da
     const identity = await access("exchange",{app:"nezva",challenge,codeHash,tokenHash:hash()});
     assert.equal(identity.user.id,user.id);
     assert.deepEqual(identity.grant,user.grants[0]);
+
+    await t.test("dicas por vínculo na criação, edição, sessão e formulário anterior", async () => {
+      const username = "treinamento@ceoclubhub";
+      const ticketId = await openTicket(pilot,home.id,randomUUID(),"acesso",username);
+      await approved(ticketId);
+      const grant = {...newNezva,trainingTips:true};
+      const request = {...data,username,ticketId,grants:[grant]};
+      for (const invalid of [{...grant,trainingTips:"false"},{...existingAvera,trainingTips:true}]) {
+        assert.equal((await submit("create",{...request,grants:[invalid]})).statusCode,400);
+      }
+      const saved = await submit("create",request);
+      assert.equal(saved.statusCode,200,saved.body.error);
+      const who = saved.body.user;
+      const expected = {...grant,subject:who.grants[0].subject};
+      assert.deepEqual(who.grants,[expected]);
+      await access("set-password",{username,purpose:"activate",codeHash:activationHash(saved.body.code),passwordHash:"fixture"});
+      async function readGrant() {
+        const sessionHash=hash(), codeHash=hash();
+        await access("login",{username,expectedHash:"fixture",tokenHash:sessionHash});
+        await access("authorize",{sessionHash,app:"nezva",challenge,codeHash});
+        return (await access("exchange",{app:"nezva",challenge,codeHash,tokenHash:hash()})).grant;
+      }
+      assert.deepEqual(await readGrant(),expected);
+      const ticket = async () => {
+        const id = await openTicket(pilot,home.id,randomUUID(),"troca_perfil",username);
+        await approved(id);
+        return id;
+      };
+      for (const [input,value] of [[newNezva,true],[{...newNezva,trainingTips:false},false],[grant,true]]) {
+        const result = await submit("update-access",{...request,enabled:true,ticketId:await ticket(),grants:[input]});
+        assert.equal(result.statusCode,200,result.body.error);
+        assert.deepEqual(result.body.user.grants,[{...expected,trainingTips:value}]);
+        assert.deepEqual(await readGrant(),{...expected,trainingTips:value});
+      }
+    });
+    await t.test("o banco restringe as dicas ao NEZVA e a alteração ao suporte", async () => {
+      const {rows:[permissions]} = await db.query(`select
+        has_function_privilege('authenticated','hub_private.replace_grants(uuid,jsonb)','EXECUTE') as can_replace,
+        has_table_privilege('authenticated','hub_private.grants','UPDATE') as can_edit`);
+      assert.deepEqual(permissions,{can_replace:false,can_edit:false});
+      await assert.rejects(db.query("update hub_private.grants set training_tips=true where app='central'"),{code:"23514"});
+    });
 
     const revoke = await openTicket(pilot,home.id,randomUUID(),"troca_perfil",login);
     await approved(revoke);
@@ -288,8 +335,8 @@ test("company onboarding scopes tickets and accounts without exposing private da
     assert.equal(saltoCpe.units.length,1);
     for (const [i,extra,expected] of [
       [1,{skipNezva:true},[]],
-      [2,{sector:"RH",sectors:["RH",sector]},[newNezva,saltoRh]],
-      [3,{grants:[{...newNezva,units:["casal-odonto-sorocaba"]}]},[{...newNezva,units:["casal-odonto-sorocaba"]}]],
+      [2,{sector:"RH",sectors:["RH",sector]},[{...newNezva,trainingTips:false},saltoRh]],
+      [3,{grants:[{...newNezva,units:["casal-odonto-sorocaba"]}]},[{...newNezva,trainingTips:false,units:["casal-odonto-sorocaba"]}]],
       [4,{sector:"RH"},[saltoRh]],
       [5,{sector:cpe},[saltoCpe]],
       [6,{sector:cpe,sectors:[cpe,crc]},[saltoCrc,saltoCpe]],

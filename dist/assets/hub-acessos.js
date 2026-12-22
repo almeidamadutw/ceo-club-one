@@ -342,6 +342,13 @@ export async function showAccess(parent, params) {
   }
   let previousPrimary = "";
   const [enabledField,enabled] = check("Conta habilitada",true);
+  const [tipsField,trainingTips] = check("Dicas de treinamento");
+  const tipsHint = element("p","hint","Mostra orientações em Protocolos, Manutenção de protocolo e Ortodontia.");
+  tipsHint.id = "nezva-training-tips-hint";
+  trainingTips.name = "trainingTips";
+  trainingTips.setAttribute("aria-describedby",tipsHint.id);
+  const tipsOption = element("div","grant-training");
+  tipsOption.append(tipsField,tipsHint);
   const grants = element("div");
   const profileSearch = input("primeiroNome",{type:"search",maxLength:80,placeholder:"Ex. Flávia"});
   const directorySearch = element("section","access-account-fields");
@@ -479,6 +486,7 @@ export async function showAccess(parent, params) {
     const cpe = id === "sterya" ? steryaCatalog(tenant, lab, units, () => update(), steryaScope) : null;
     if (cpe) extraFields.append(...cpe.fields,tenantField,labField);
     details.append(existingFields,grantFields,unitOptions,extraFields);
+    if (id === "nezva") details.append(tipsOption);
     const update = () => {
       const linked = toggle.checked && !wrapper.hidden;
       const existingOnly = defaults.get(id)?.provision === null && !mode.dataset.saved;
@@ -610,6 +618,8 @@ export async function showAccess(parent, params) {
   }
   for (const [id,row] of rows) {
     row.wrapper.addEventListener("change",event => {
+      // A preferência de exibição não interfere nas unidades sugeridas pelo setor.
+      if (event.target === trainingTips) return;
       if (event.target === row.toggle) {
         if (row.toggle.checked) skippedApps.delete(id);
         else skippedApps.add(id);
@@ -962,7 +972,8 @@ export async function showAccess(parent, params) {
       for (const grant of account.grants || []) {
         const app = applications[grant.app]?.name;
         if (!app) continue;
-        permissions.append(element("p","access-grant",app + " · " + profileScopeLabel(grant,grant.app,employer?.units || [])));
+        const tips = grant.app === "nezva" && grant.trainingTips === true ? " · Dicas ativas" : "";
+        permissions.append(element("p","access-grant",app + " · " + profileScopeLabel(grant,grant.app,employer?.units || []) + tips));
       }
       if (!permissions.children.length) permissions.append(element("small","hint","Sem aplicativos liberados."));
 
@@ -1025,6 +1036,7 @@ export async function showAccess(parent, params) {
     save.textContent = issuing ? "Gerar código de " + (account.activated ? "recuperação" : "ativação")
       : account ? "Salvar acessos" : "Criar acesso e gerar código";
     const existing = new Map((account?.grants || []).map(grant => [grant.app,grant]));
+    trainingTips.checked = existing.get("nezva")?.trainingTips === true;
     permissions.open = Boolean(existing.size);
     centralOptions.open = false;
     for (const [id,row] of rows) {
@@ -1135,6 +1147,7 @@ export async function showAccess(parent, params) {
       }
       body.grants = [...rows.entries()].filter(([id,row])=>appAllowed(body.sectors,id,row)&&row.toggle.checked).map(([app,row])=>{
         const grant = {app,role:row.role.value,units:splitUnits(row.units.value)};
+        if (app === "nezva") grant.trainingTips = trainingTips.checked;
         if (row.mode.value === "new") {
           const provision = {kind:"new"};
           if (app === "lyvra" && grant.role === "membro") {

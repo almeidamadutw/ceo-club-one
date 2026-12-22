@@ -28,6 +28,14 @@ Em **Central de Suporte → Empresas**, cadastre a empresa, seus proprietários 
 
 Em **Central de Suporte → Acessos**, filtre a lista por sistema, empresa ou unidade. **Cadastrar integrante** abre o formulário em uma tela própria. Selecione a empresa, a lotação e os setores da conta do Hub. Para uma colaboradora de CRC que também atua no RH, selecione **CRC / Comercial** como principal e **RH** como adicional. Em **Permissões por aplicativo**, defina as unidades de cada sistema. A mesma conta pode ter acesso a Salto e Sorocaba no RE-HUMAN e apenas a Salto no AVERA. Salve com um chamado aprovado para o login, a empresa e a lotação do integrante.
 
+### Dicas de treinamento do NEZVA
+
+Em **Central de Suporte → Acessos**, abra **Cadastrar integrante** ou **Acessos cadastrados → Gerenciar**. Em **Permissões por aplicativo**, expanda o NEZVA e marque ou desmarque **Dicas de treinamento**. Salve com o chamado aprovado correspondente. A lista mostra **Dicas ativas** no vínculo do NEZVA quando a opção está marcada.
+
+A opção começa desligada e vale para as unidades já liberadas para a pessoa. Ela exibe o guia em Protocolos, Manutenção de protocolo e Ortodontia. As regras de acesso e os procedimentos do Financeiro continuam os mesmos. Como nas demais edições de acesso, o Hub encerra a sessão do integrante e invalida códigos pendentes. Oriente a pessoa a entrar de novo após a edição.
+
+A [migração](../supabase/migrations/20261222184041_hub_nezva_training_tips.sql) guarda a preferência em `hub_private.grants.training_tips`. O campo booleano `trainingTips` pertence ao vínculo do NEZVA, tanto para perfis novos quanto para os vinculados a um cadastro existente. A edição por um formulário antigo que omite a opção conserva a preferência enquanto o vínculo existir. Ao removê-lo, a preferência também é removida. O NEZVA lê o valor na validação de sessão. A mudança pelo suporte dispensa nova publicação.
+
 ### Liberação por setor e unidade
 
 Ao escolher o setor principal, os setores adicionais e as unidades de lotação, confira os aplicativos já marcados. A API também completa os vínculos ausentes na criação com o [mesmo mapeamento](../dist/assets/hub-sector-defaults.mjs) e consulta as unidades no diretório autorizado. O banco verifica o chamado aprovado, a empresa, os setores e as permissões antes de salvar.
