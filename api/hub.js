@@ -1,5 +1,6 @@
 "use strict";
 
+const { teamMetrics } = require("../lib/hub-metrics");
 const { createHash } = require("node:crypto");
 const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
 const { accountCompany, companyAdmin, companyDirectory, newAccountGrants, verifyDirectoryBranch } = require("../lib/hub-companies");
@@ -9,7 +10,7 @@ const {
 } = require("../lib/hub-auth");
 
 const reads = new Set(["session", "workspace-session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
-const writes = new Set(["profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
+const writes = new Set(["metrics", "profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
@@ -90,6 +91,7 @@ module.exports = async function hub(req, res) {
     const isAppCall = action === "exchange" || action === "introspect";
     if (writes.has(action) && !isAppCall && req.headers.origin !== origin) reject(403, "Origem inválida.");
     const body = bodyFor(req);
+    if (action === "metrics") return res.json(await teamMetrics(req,body));
     const configs = configuredApps();
     if (isAppCall) {
       const app = body.app;
