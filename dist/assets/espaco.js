@@ -432,6 +432,15 @@ async function init() {
   if (support && await (mentoriaPending ?? resolveMentoria())) return;
   if (!support && !user) return location.replace(loginPath(location.pathname + location.search));
   grants = new Map((user?.grants || []).filter(grant => isApp(grant.app)).map(grant => [grant.app,grant]));
+  // Warm just the authorized origin. Requesting /start early would change
+  // the one-use state in another tab before the user chooses NEZVA.
+  const nezva = grants.get("nezva");
+  if (appId !== "nezva" && nezva?.embedded && nezva.ready && nezva.origin?.startsWith("https://")) {
+    const connection = document.createElement("link");
+    connection.rel = "preconnect";
+    connection.href = nezva.origin;
+    document.head.append(connection);
+  }
   installFramePolicy();
   $("#work").hidden = false;
   $("#loading").hidden = true;

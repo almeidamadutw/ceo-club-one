@@ -103,7 +103,9 @@ module.exports = async function hub(req, res) {
       if (!opaquePattern.test(body.code || "") || typeof body.verifier !== "string" || !/^[\w-]{43,128}$/.test(body.verifier)) reject(401, "Código de entrada inválido.");
       const token = opaque();
       const result = await rpc("exchange", {
-        app, codeHash: digest(body.code), challenge: createHash("sha256").update(body.verifier).digest("base64url"), tokenHash: digest(token)
+        app, codeHash: digest(body.code), challenge: createHash("sha256").update(body.verifier).digest("base64url"), tokenHash: digest(token),
+        ...(app === "nezva" && typeof body.previousToken === "string" && opaquePattern.test(body.previousToken)
+          ? { previousTokenHash: digest(body.previousToken) } : {})
       });
       return res.json({ ...result, token });
     }
