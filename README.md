@@ -16,6 +16,7 @@ Em `/espaco/`, o Hub carrega as permissões do servidor e exibe na lateral as lo
 | STERYA | Esterilização e protético | `sterya` |
 | RE-HUMAN | Recursos humanos | `re-human` |
 | CEO Club Mentoria | Aulas, atividades e encontros | `mentoria` |
+| Métricas | Ações da equipe por período, sistema, unidade e pessoa | Interno do Hub |
 | Central de Suporte | Chamados, acessos e integrações | `central` |
 
 A [configuração do login e dos conectores](docs/hub-access.md) inclui o vínculo ao perfil local, a inicialização do suporte e os testes em PostgreSQL.

@@ -16,6 +16,59 @@ let grants = new Map();
 let centralTickets = false;
 let mentoria = null;
 let mentoriaError = "";
+const metricsPage = support ? tab === "metricas" : appId === "metricas";
+const metricsHref = () => user ? appHref("metricas") : "/suporte/?aba=metricas";
+let metricsAccess = null;
+function metricsMark() {
+  const mark = element("span","app-mark app-metricas");
+  const icon = element("img");
+  icon.src = "/assets/apps/metricas.svg";
+  icon.alt = "";
+  mark.append(icon);
+  return mark;
+}
+function metricsShortcut() {
+  const anchor = link(metricsHref(),"","rail-link");
+  anchor.append(metricsMark());
+  anchor.title = "Métricas";
+  anchor.setAttribute("aria-label",anchor.title);
+  if (metricsPage) active(anchor);
+  $("#rail-apps").append(anchor);
+  const menuLink = link(metricsHref(),"Métricas");
+  if (metricsPage) active(menuLink);
+  $("#menu-home").after(menuLink);
+  const grid = $(".apps-section .app-grid");
+  if (grid) {
+    const card = link(metricsHref(),"","app-card");
+    const info = element("div","app-info");
+    info.append(element("strong","","Métricas"),element("span","","Ações e produtividade da equipe"));
+    card.append(metricsMark(),info);
+    grid.prepend(card);
+  }
+  if (metricsAccess.expiresAt) {
+    const end = performance.now()+metricsAccess.remainingMs;
+    const check = () => {
+      if (performance.now()>=end || Date.now()>=Date.parse(metricsAccess.expiresAt)) {
+        anchor.remove();
+        menuLink.remove();
+        if (metricsPage || grid) location.reload();
+      }
+    };
+    setTimeout(check,Math.min(metricsAccess.remainingMs+5,2147483647));
+    document.addEventListener("visibilitychange",check);
+  }
+}
+async function openMetrics() {
+  setTitle("Métricas");
+  if (!user && !mentoria) {
+    panel.append(heading("Métricas","Entre para consultar as ações da equipe."),
+      link(loginPath(appHref("metricas")),"Entrar pelo Hub","primary"),
+      link(mentoriaLogin(),"Entrar pela Mentoria","secondary"));
+    return;
+  }
+  const {showMetrics} = await import("./hub-metrics.js");
+  return showMetrics(panel);
+}
 
 function logo(id) {
   const img = document.createElement("img");
@@ -67,6 +120,8 @@ function openHome() {
     const card = available ? link(appHref(id), "", "app-card") : element("article", "app-card unavailable");
     const info = element("div", "app-info");
     info.append(element("strong", "", definition.name), element("span", "", definition.description));
+    if (user.isSupport && available && ["avera","nezva","lyvra","sterya","re-human"].includes(id))
+      info.append(element("small","beta-caption","Modo beta disponível no painel"));
     card.append(logo(id), info);
     if (!available) card.append(element("span", "status", "Em integração"));
     grid.append(card);
@@ -390,9 +445,17 @@ async function init() {
     if (!support && id === appId) active(anchor);
     $("#rail-apps").append(anchor);
   }
-  if (support) await openSupport();
+  if (metricsPage) await openMetrics();
+  else if (support) await openSupport();
   else if (appId) openApplication();
   else openHome();
+
+  // A slow metrics service must never block the rest of the Hub.
+  if (user?.isSupport || user?.grants.some(g => ["leader","gestora","gestor","approver","admin"].includes(g.role))
+      || (!user && mentoria?.role === "approver")) {
+    metricsAccess = await api("metrics",{month:null}).catch(()=>null);
+    if (metricsAccess) metricsShortcut();
+  }
 }
 $("#logout").addEventListener("click", async event => {
   const button = event.currentTarget;

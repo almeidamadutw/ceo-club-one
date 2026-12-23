@@ -28,6 +28,7 @@ const rpcParameters: ReadonlyMap<string, readonly string[]> = new Map([
   ["hub_issue_mentoria_biblioteca_request", ["p_session_hash", "p_token_hash", "p_resource", "p_verb"]],
   ["hub_issue_central_ticket_entry", ["p_session_hash", "p_code_hash"]],
   ["hub_legacy_directory_config", ["p_session_hash", "p_app"]],
+  ["hub_metrics_context", ["p_session_hash", "p_native_hash", "p_month"]],
   ["hub_mentoria_support", ["p_session_hash", "p_action", "p_input"]],
   ["hub_mentoria_legacy_support", ["p_token_hash", "p_action", "p_input"]],
   ["hub_nezva_dentist_target", []],
