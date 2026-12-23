@@ -4,6 +4,10 @@ O Hub usa um cookie de sessão exclusivo de sua origem. A conta guarda o login, 
 
 ## Favoritos dos aplicativos
 
+Ao abrir um aplicativo pela lateral, o Hub mostra o andamento da conexão, da confirmação de acesso e da abertura do painel. Se uma etapa levar 12 segundos, **Tentar novamente** fica disponível. É possível continuar aguardando. Ao escolher tentar de novo, o Hub inicia uma entrada nova sem reutilizar o código anterior.
+
+Cada etapa tem seu próprio limite. A conexão inicial e a autorização dispõem de até 25 segundos cada. Depois do retorno autorizado, o painel dispõe de até 45 segundos para sinalizar que está pronto. Apenas a janela e a origem registradas podem confirmar a abertura. Uma recusa explícita encerra a tentativa de imediato. O [teste do painel](../tests/hub-panel-entry.test.cjs) cobre demora, ausência de resposta, origem incorreta, sessão encerrada e sucesso.
+
 A entrada do AVERA, NEZVA, LYVRA e STERYA usa `/espaco/?app=` com a chave do aplicativo. Se o Hub pedir a identificação, o nome do aplicativo aparece antes do login. Quem ainda não tiver uma conta pode abrir o formulário de solicitação. Se a conta já existir e não tiver o vínculo, **Solicitar acesso** abre a opção de alterar o perfil ou a unidade. A pessoa deve informar no chamado qual aplicativo e quais unidades precisa acessar. Só o envio explícito registra um pedido. Valem as aprovações e permissões da Central.
 
 ## Avisos de divergência nos aplicativos

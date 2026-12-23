@@ -172,7 +172,7 @@ function openApplication() {
 }
 
 function mountAppPanel(app, grant, entry) {
-  const status = element("p", "app-entry-status", "Carregando painel…");
+  const status = element("p", "app-entry-status", "Conectando ao aplicativo…");
   status.setAttribute("role", "status");
   const progress = element("div", "app-entry-progress");
   progress.setAttribute("aria-hidden", "true");
@@ -188,9 +188,19 @@ function mountAppPanel(app, grant, entry) {
 
   const tickets = appTicketsHref(appId);
   const newTicket = "/suporte/?" + new URLSearchParams({novo: "1", sistema: appId});
+  let deadline;
+  let slow;
+  const retry = link(appHref(appId), "Tentar novamente", "secondary");
+  retry.hidden = true;
+  entry.append(retry);
+  const clearStage = () => {
+    clearTimeout(deadline);
+    clearTimeout(slow);
+    retry.hidden = true;
+  };
   const stop = () => {
     window.removeEventListener("message", receiveMessage);
-    clearTimeout(timeout);
+    clearStage();
   };
   const fail = (message, signedOut = false) => {
     stop();
@@ -198,8 +208,20 @@ function mountAppPanel(app, grant, entry) {
     progress.remove();
     entry.hidden = false;
     status.textContent = message;
-    entry.append(signedOut ? link(loginPath(appHref(appId)), "Entrar no Hub", "primary") : link(appHref(appId), "Tentar novamente", "secondary"),
-      link(newTicket, "Falar com suporte", "subtle-link"));
+    if (signedOut) entry.append(link(loginPath(appHref(appId)), "Entrar no Hub", "primary"));
+    else retry.hidden = false;
+    entry.append(link(newTicket, "Falar com suporte", "subtle-link"));
+  };
+  // The startup, Hub authorization and panel render are separate requests.
+  // A slow successful step must not consume the next step's deadline.
+  const waitForStage = (message, limit) => {
+    clearStage();
+    status.textContent = message;
+    slow = setTimeout(() => {
+      status.textContent = "A abertura está demorando. Você pode aguardar ou tentar de novo.";
+      retry.hidden = false;
+    }, 12_000);
+    deadline = setTimeout(() => fail("O aplicativo não respondeu a tempo."), limit);
   };
   let authorizing = false;
   let openingPanel = false;
@@ -211,14 +233,16 @@ function mountAppPanel(app, grant, entry) {
     try {
       if (!authorizing && type === "ceo-club-hub:authorize") {
         authorizing = true;
+        waitForStage("Confirmando seu acesso…", 25_000);
         const result = await api("authorize-embed", {app: appId, challenge, state});
         if (!frame.isConnected) return;
         const callback = new URL(result.callback);
         if (callback.origin !== grant.origin || callback.searchParams.get("embed") !== "1") throw new Error();
         openingPanel = true;
+        waitForStage("Abrindo o painel…", 45_000);
         frame.src = callback.href;
       } else if (openingPanel && type === "ceo-club-hub:ready") {
-        clearTimeout(timeout);
+        clearStage();
         entry.hidden = true;
         frame.hidden = false;
       } else if (type === "ceo-club-hub:unavailable") {
@@ -256,7 +280,7 @@ function mountAppPanel(app, grant, entry) {
     }
   }
 
-  const timeout = setTimeout(() => fail("O painel está demorando para responder."), 25000);
+  waitForStage("Conectando ao aplicativo…", 25_000);
   window.addEventListener("message", receiveMessage);
   const start = new URL(grant.embedStartUrl || "/", location.origin);
   const direct = start.protocol === "https:" && start.origin === grant.origin && start.origin !== location.origin &&
