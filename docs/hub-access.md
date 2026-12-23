@@ -69,6 +69,14 @@ Para um cadastro existente, o suporte vincula o perfil atual. O servidor envia `
 
 ## Integração do aplicativo
 
+### Reabertura do NEZVA
+
+A área de trabalho pode antecipar a conexão HTTPS ao endereço autorizado do NEZVA. Isso não inicia uma sessão nem consulta fichas. Ao abrir o aplicativo, o Hub continua emitindo um código único e validando o vínculo atual.
+
+No servidor, a [troca de código](../api/hub.js) aceita a referência da sessão anterior do NEZVA. A [função do banco](../supabase/migrations/20261223163000_hub_nezva_resume.sql) confirma se ela pertence ao mesmo login do Hub e ao mesmo perfil do aplicativo. O NEZVA ainda verifica o papel, as unidades e a validade da sessão nativa. Uma entrada em outra conta ou um novo login seguem o fluxo completo. A revogação continua a impedir o acesso.
+
+O [teste de banco e API](../tests/hub-nezva-resume.test.cjs) verifica a primeira abertura, a reabertura, a troca de sessão, a revogação e o consumo do código. Versões anteriores, sem indicação de reaproveitamento, mantêm a entrada completa.
+
 - A entrada do Hub usa `GET /api/hub?action=launch&app=<id>`. O servidor valida a sessão, o setor e a existência do vínculo antes de redirecionar à URL inicial cadastrada.
 - O servidor do aplicativo cria um `state` aleatório com ao menos 32 caracteres base64url e um verificador PKCE de 43 a 128 caracteres base64url. Vincula ambos ao navegador iniciador por cookie seguro e encaminha a `/api/hub?action=authorize&app=<id>&state=<state>&challenge=<SHA-256 base64url do verificador>`. O callback é fixado na configuração do Hub.
 - O callback verifica e consome o cookie de estado e envia `POST /api/hub?action=exchange` com autenticação `Bearer` do aplicativo e JSON `{app,code,verifier}`. O Hub retorna `{token,expiresAt,user,grant}`. O código de entrada vence em 60 segundos.
