@@ -209,10 +209,10 @@ function FormCard({ initial, guest, onSend, onClose }: {
       {onClose && <button type="button" className={styles.iconButton} aria-label="Fechar formulário" onClick={onClose}><Icon name="close" /></button>}
     </div>
     <form onSubmit={submit} className={styles.form}>
-      <label className={styles.field}>
+      {origin !== "cc-one" && <label className={styles.field}>
         <span>Sistema</span>
         <input value={centralSystems[origin]} readOnly />
-      </label>
+      </label>}
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
         options={categoryOptions} placeholder="Selecione" required />
       {category && <>
