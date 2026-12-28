@@ -74,7 +74,7 @@ test("approved provisioning, one-time codes, scoped SSO and cascading revocation
     await api(req, status);
     return status;
   }
-  const cookieOf = r => r.headers["Set-Cookie"].split(";")[0];
+  const cookieOf = r => [].concat(r.headers["Set-Cookie"])[0].split(";")[0];
   const success = r => assert.equal(r.statusCode, 200, JSON.stringify(r.data));
   const password = "uma-senha-de-teste";
   assert.equal((await request("session")).statusCode,401);
