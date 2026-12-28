@@ -37,6 +37,8 @@ O botão de teste abre o WhatsApp com o pedido de 7 dias para a equipe combinar 
 
 O atalho Suporte abre `/suporte/`. A Central compartilha com a Mentoria o banco de chamados, os comprovantes e o histórico. O gerenciamento de identidades do Hub exige um chamado correspondente, encaminhado pelo suporte, aprovado pela Dra. Luciana e em execução. A senha é criada pelo usuário na área de acesso.
 
+Na abertura geral de chamados, **Sistema** exibe **CEO Club Hub** como valor fixo. Os atalhos específicos de aplicativos preenchem esse campo com o aplicativo de origem. Pedidos de acesso sempre usam o CEO Club Hub.
+
 ## Verificação
 
 Execute `npm ci && npm test` para os testes do serviço de autenticação. A parte pública está em `dist/` e o endpoint Vercel em `api/hub.js`. Teste os endereços autorizados de retorno em HTTPS e com os segredos próprios do ambiente. O atendimento público, a integração de cada sistema e os perfis de usuários precisam estar configurados na implantação que será utilizada pela equipe.

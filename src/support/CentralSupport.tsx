@@ -114,12 +114,13 @@ function FormCard({ initial, guest, onSend, onClose }: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState("");
-  const initialOrigin = isAccessCategory(initial.initialCategory) ? "cc-one" : initial.initialSystem ?? "";
+  const origin = initial.initialOpen && !isAccessCategory(initial.initialCategory)
+    ? initial.initialSystem ?? "cc-one"
+    : "cc-one";
   const [category, setCategory] = useState<CentralCategory | "">(
-    initial.initialCategory && Object.hasOwn(newTicketCategories(initialOrigin), initial.initialCategory) ? initial.initialCategory : "",
+    initial.initialCategory && Object.hasOwn(newTicketCategories(origin), initial.initialCategory) ? initial.initialCategory : "",
   );
-  const [origin, setOrigin] = useState<CentralSystem | "">(initialOrigin);
-  const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (initialOrigin === "mentoria" ? "mentoria" : ""));
+  const [unit, setUnit] = useState<CentralUnit | "">(initial.initialUnit ?? (origin === "mentoria" ? "mentoria" : ""));
   const [companies, setCompanies] = useState<DirectoryCompany[] | null>(null);
   const [directoryError, setDirectoryError] = useState(false);
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
@@ -163,7 +164,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
     if (sending) return;
     setError("");
     if (!Object.hasOwn(categoryOptions, category)) {
-      setError("Selecione o sistema e o tipo de pedido.");
+      setError("Selecione o tipo de pedido.");
       return;
     }
     if (!scopeReady) {
@@ -175,7 +176,7 @@ function FormCard({ initial, guest, onSend, onClose }: {
     values.delete("branchId");
     const body = {
       ...Object.fromEntries(values),
-      ...(access ? { sistema: "cc-one" } : {}),
+      sistema: origin,
       ...(selectedCompany ? {
         companyId: selectedCompany.id, branchId: selectedBranch?.id ?? null,
         unidade: companyWide ? "mentoria" : selectedBranch?.legacyUnit ?? "outra",
@@ -208,16 +209,12 @@ function FormCard({ initial, guest, onSend, onClose }: {
       {onClose && <button type="button" className={styles.iconButton} aria-label="Fechar formulário" onClick={onClose}><Icon name="close" /></button>}
     </div>
     <form onSubmit={submit} className={styles.form}>
-      <SelectField label="Sistema" name="sistema" value={origin} onChange={(value) => {
-        const system = value as CentralSystem | "";
-        setOrigin(system);
-        if (!Object.hasOwn(newTicketCategories(system), category)) setCategory("");
-        if (system === "mentoria") setUnit("mentoria");
-        else if (unit === "mentoria") setUnit("");
-      }} options={centralSystems} placeholder="Selecione" required alphabetical />
+      <label className={styles.field}>
+        <span>Sistema</span>
+        <input value={centralSystems[origin]} readOnly />
+      </label>
       <SelectField label="Tipo de pedido" name="categoria" value={category} onChange={(value) => setCategory(value as CentralCategory)}
-        options={categoryOptions} placeholder={origin ? "Selecione" : "Selecione o sistema primeiro"} required disabled={!origin} />
-      {origin && origin !== "cc-one" && <p className={styles.hint}>Para acesso ou senha, selecione CEO Club Hub.</p>}
+        options={categoryOptions} placeholder="Selecione" required />
       {category && <>
         <div className={styles.formGrid}>
           <SelectField label="Empresa" name="companyId" value={selectedCompany?.id ?? ""}
