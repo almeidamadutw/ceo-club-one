@@ -22,7 +22,7 @@ test("Only the OIDC gateway may ask the database for a metrics plan",async()=>{
   assert.equal((await run({...args,actor:"manager"})).status,400);
   assert.equal((await run(args,"other")).status,401);
 });
-test("Reports • no cross-account or credential leaks, failure and revocation are explicit", async t=>{
+function metricsFixture(t) {
   const origin="https://hub.test";
   const env={HUB_ORIGIN:origin,HUB_SUPABASE_URL:"https://db.test",HUB_SUPABASE_SERVICE_ROLE_KEY:"fake-key"};
   const saved={...process.env};
@@ -34,42 +34,135 @@ test("Reports • no cross-account or credential leaks, failure and revocation a
     {account:b,name:"B",app:"nezva",subject:randomUUID(),unit:"sorocaba",unitName:"Sorocaba",nativeUnit:"casal-odonto-sorocaba"}];
   const connection={apiKey:"sb_publishable_fixture",token:"T".repeat(43)};
   const row={day:"2026-12-31",unit:"salto",subject,count:3,lastAt:"2027-01-01T02:55:00Z",action:"Cobrança",private:"ignore"};
-  let denied=false, calls=0,invalid=false;
+  const plan={access:"manager",roster,connections:{lyvra:connection,nezva:connection},events:[]};
+  const fixture={plan,connection,calls:0,denied:false,lyvra:[row,{...row,subject:other},{...row,subject:randomUUID()}],
+    nezva:()=>new Response("",{status:503})};
   t.mock.method(globalThis,"fetch",async(url,init)=>{
-    calls++;
+    fixture.calls++;
     const body=JSON.parse(init.body);
     if (new URL(url).host==="db.test"){
       assert.equal(body.p_session_hash,digest(cookie));
-      return denied ? Response.json({code:"PT403",message:"Acesso restrito"},{status:403}):
-        Response.json({access:"manager",roster,connections:{lyvra:connection,nezva:connection},events:[]});
+      return fixture.denied ? Response.json({code:"PT403",message:"Acesso restrito"},{status:403}):Response.json(plan);
     }
-    if (body.p_app==="nezva") return new Response("",{status:503});
+    if (body.p_app==="nezva") return fixture.nezva();
     assert.deepEqual(body,{p_app:"lyvra",p_units:["salto","sorocaba"],p_subjects:[subject,other],
       p_token:connection.token,p_from:"2026-12-01",p_until:"2027-01-01"});
-    return Response.json(invalid?[row,row]:[row,{...row,subject:other},{...row,subject:randomUUID()}]);
+    return Response.json(fixture.lyvra);
   });
-  const call=async (body={month:"2026-12"},headers={})=>{
+  fixture.call=async (body={month:"2026-12"},headers={})=>{
     const res={code:200,setHeader(){},status(code){this.code=code;return this;},json(body){this.body=body;}};
     await hub({method:"POST",url:"/api/hub?action=metrics",headers:{"content-type":"application/json",origin,
       host:"hub.test",cookie:"__Host-hub="+cookie,...headers},body},res);
     return res;
   };
+  return fixture;
+}
+test("Reports • no cross-account or credential leaks, failure and revocation are explicit", async t=>{
+  const fixture=metricsFixture(t);
+  const {call,connection,plan:{roster}}=fixture;
   assert.equal((await call(undefined,{cookie:""})).code,401);
   assert.equal((await call(undefined,{origin:"https://else.test"})).code,403);
   assert.equal((await call({month:"2026-12",role:"support"})).code,400);
-  assert.equal(calls,0);
+  assert.equal(fixture.calls,0);
   assert.deepEqual((await call({month:null})).body,{access:"manager"});
-  assert.equal(calls,1);
+  assert.equal(fixture.calls,1);
   const result=await call();
   assert.deepEqual(result.body.unavailable,["nezva"]);
   assert.equal(result.body.rows.length,1);
   assert.equal(result.body.rows[0].count,3);
   assert.equal(result.body.roster.length,3);
-  for (const secret of [subject,other,connection.token,"fixture","private","nativeUnit"]) assert.ok(!JSON.stringify(result.body).includes(secret));
-  invalid=true;
+  for (const secret of [...roster.map(r=>r.subject),connection.token,"fixture","private","nativeUnit"]) assert.ok(!JSON.stringify(result.body).includes(secret));
+  fixture.lyvra.push(fixture.lyvra[0]);
   assert.deepEqual((await call()).body.unavailable,["lyvra","nezva"]);
-  denied=true;
-  const count=calls;
+  fixture.denied=true;
+  const count=fixture.calls;
   assert.equal((await call()).code,403);
-  assert.equal(calls,count+1);
+  assert.equal(fixture.calls,count+1);
+});
+
+function nezvaFixture(t) {
+  const fixture=metricsFixture(t);
+  const {subject,nativeUnit}=fixture.plan.roster[2];
+  fixture.row={subject,unit:nativeUnit,day:"2026-12-31",lastAt:"2027-01-01T02:59:59Z",
+    action:"Contato registrado",count:2,procedure:"protocolo",channel:"ligacao",outcome:"sem_resposta"};
+  fixture.rows=[fixture.row];
+  fixture.nezva=()=>Response.json(fixture.rows);
+  return fixture;
+}
+
+test("Reports • procedure, channel and outcome distinguish otherwise equal NEZVA groups",async t=>{
+  const fixture=nezvaFixture(t);
+  const {row,plan:{roster}}=fixture;
+  const variants=[{}, {procedure:"ortodontia"}, {channel:"whatsapp"}, {channel:"ligacao_whatsapp"}, {outcome:"agendado"}];
+  fixture.rows=variants.map(change=>({...row,...change,patient:"sensitive",notes:"sensitive",
+    account:roster[0].account,app:"lyvra",role:"support"}));
+  // Discard out-of-scope pairs before inspecting their classifications.
+  fixture.rows.push({...row,subject:roster[0].subject,procedure:"sensitive"},
+    {...row,unit:"casal-odonto-salto",channel:"sensitive"});
+  const result=await fixture.call();
+  assert.equal(result.code,200);
+  assert.deepEqual(result.body.unavailable,[]);
+  assert.equal(result.body.access,"manager");
+  assert.deepEqual(result.body.rows.filter(r=>r.app==="nezva"),variants.map(change=>({
+    account:roster[2].account,app:"nezva",unit:"sorocaba",day:"2026-12-31",lastAt:"2027-01-01T02:59:59.000Z",
+    action:"Contato registrado",count:2,procedure:"protocolo",channel:"ligacao",outcome:"sem_resposta",...change
+  })));
+  assert.doesNotMatch(JSON.stringify(result.body),/sensitive|patient|notes|nativeUnit|subject|role/);
+});
+
+test("Reports • duplicate or invalid NEZVA groups fail only that source",async t=>{
+  const fixture=nezvaFixture(t);
+  const {row}=fixture;
+  // Invalid data has a distinct action so duplicate checks cannot hide missing validation.
+  for (const change of [
+    {action:row.action}, {action:row.action,count:7}, {procedure:"sensitive"}, {channel:["whatsapp"]},
+    {outcome:"sensitive"}, {count:1.5}, {count:0}, {lastAt:"not a date"},
+    {lastAt:"2027-01-01T03:00:00Z"}, {day:"2027-01-01",lastAt:"2027-01-01T03:00:00Z"}
+  ]) {
+    fixture.rows=[row,{...row,action:"Agendamento",...change}];
+    const {code,body}=await fixture.call();
+    assert.equal(code,200);
+    assert.deepEqual(body.unavailable,["nezva"],JSON.stringify(change));
+    assert.deepEqual(body.rows.map(r=>[r.app,r.count]),[["lyvra",3]]);
+    assert.doesNotMatch(JSON.stringify(body),/sensitive/);
+  }
+});
+
+test("Reports • unrecognized access and invalid bindings cannot request source data",async t=>{
+  const fixture=nezvaFixture(t);
+  fixture.plan.access="operator";
+  assert.equal((await fixture.call()).code,403);
+  fixture.plan.access="manager";
+  fixture.plan.roster[2].subject="sensitive";
+  const result=await fixture.call();
+  assert.equal(result.code,503);
+  assert.doesNotMatch(JSON.stringify(result.body),/sensitive|roster|rows/);
+  assert.equal(fixture.calls,2);
+});
+
+test("Reports • a temporary grant expiring during refresh cannot return metrics",async t=>{
+  const fixture=nezvaFixture(t);
+  let now=Date.parse("2026-12-31T20:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  fixture.plan.expiresAt=new Date(now+1000).toISOString();
+  const before=await fixture.call();
+  assert.equal(before.body.remainingMs,1000);
+  assert.equal(before.body.rows.length,2);
+  fixture.nezva=()=>{
+    now+=1000;
+    return Response.json(fixture.rows);
+  };
+  const result=await fixture.call();
+  assert.equal(result.code,403);
+  assert.deepEqual(result.body,{error:"O acesso temporário às métricas terminou."});
+  assert.equal((await fixture.call({month:null})).code,403);
+});
+
+test("LYVRA • apenas canais explícitos entram nos filtros de contato",async t=>{
+  const f=metricsFixture(t);
+  const row=f.lyvra[0];
+  f.lyvra=["Contato de cobrança registrado","Contato de cobrança registrado · WhatsApp",
+    "Tentativa sem contato · Ligação","Contato de cobrança registrado · E-mail","Promessa registrada"].map(action=>({...row,action}));
+  const {body}=await f.call();
+  assert.deepEqual(body.rows.map(r=>r.channel),[undefined,"whatsapp","ligacao","email",undefined]);
 });

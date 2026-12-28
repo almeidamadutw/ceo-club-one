@@ -58,6 +58,7 @@ input[type=checkbox] { width:1.05rem; height:1.05rem; accent-color:var(--blue); 
 .help svg { width:1.4rem; }
 .app-mark { width:2.65rem; height:2.65rem; flex:none; overflow:hidden; display:grid; place-items:center; border-radius:.58rem; background:#fff; }
 .app-mark img { height:100%; width:100%; object-fit:contain; }
+.app-mark.app-metricas img { transform:scale(1.36); }
 .app-nezva img,.app-re-human img { padding:.22rem; }
 .app-mentoria { background:#101828; }
 .side-panel { padding:2.05rem 1.1rem 1.45rem; background:linear-gradient(155deg,#183762,#132b51 65%); }

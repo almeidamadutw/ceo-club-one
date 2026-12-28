@@ -19,17 +19,17 @@ let mentoriaError = "";
 const metricsPage = support ? tab === "metricas" : appId === "metricas";
 const metricsHref = () => user ? appHref("metricas") : "/suporte/?aba=metricas";
 let metricsAccess = null;
-function metricsMark() {
+function metricsMark(light = false) {
   const mark = element("span","app-mark app-metricas");
   const icon = element("img");
-  icon.src = "/assets/apps/metricas.svg";
+  icon.src = light ? "/assets/apps/metricas-clara.png" : "/assets/apps/metricas.png";
   icon.alt = "";
   mark.append(icon);
   return mark;
 }
 function metricsShortcut() {
   const anchor = link(metricsHref(),"","rail-link");
-  anchor.append(metricsMark());
+  anchor.append(metricsMark(true));
   anchor.title = "Métricas";
   anchor.setAttribute("aria-label",anchor.title);
   if (metricsPage) active(anchor);
