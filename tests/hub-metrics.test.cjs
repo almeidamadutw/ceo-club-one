@@ -166,3 +166,28 @@ test("LYVRA • apenas canais explícitos entram nos filtros de contato",async t
   const {body}=await f.call();
   assert.deepEqual(body.rows.map(r=>r.channel),[undefined,"whatsapp","ligacao","email",undefined]);
 });
+
+test("Métricas • áreas e passos só no sistema autorizado e sem texto livre",async t=>{
+  const f=nezvaFixture(t);
+  const profile=f.plan.roster[2];
+  profile.app="avera";
+  f.plan.connections.avera=f.plan.connections.nezva;
+  const first={...f.row,action:"Tentativa de contato",area:"Follow-up",step:"jornada_1"};
+  const fixture=await import("../dist/assets/metrics-model.js");
+  assert.equal(fixture.labels.step[first.step],"1º passo");
+  const original=globalThis.fetch;
+  let rows=[first,{...first,step:"jornada_2"}];
+  t.mock.method(globalThis,"fetch",async(url,init)=>JSON.parse(init.body).p_app==="avera"?
+    Response.json(rows):original(url,init));
+  const res=await f.call();
+  assert.deepEqual(res.body.unavailable,[]);
+  assert.deepEqual(res.body.rows.filter(r=>r.app==="avera").map(r=>r.step),["jornada_1","jornada_2"]);
+  assert.ok(res.body.areas.avera.includes("Follow-up"));
+  assert.ok(!Object.hasOwn(res.body.areas,"nezva"));
+  for (const extra of [{area:"texto livre"},{step:"texto livre"},{area:"Planejamentos"}]) {
+    rows=[{...first,...extra}];
+    const {body}=await f.call();
+    assert.deepEqual(body.unavailable,["avera"]);
+    assert.doesNotMatch(JSON.stringify(body),/texto livre/);
+  }
+});

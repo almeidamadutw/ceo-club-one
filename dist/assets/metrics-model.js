@@ -1,8 +1,17 @@
 export const labels = {
+  step: {jornada_1:"1º passo",jornada_2:"2º passo",jornada_3:"3º passo",jornada_4:"4º passo",
+    jornada_5:"5º passo",jornada_6:"6º passo",jornada_7:"7º passo",jornada_8:"8º passo",
+    dia_1:"D+1",dia_3:"D+3",dia_7:"D+7",dia_15:"D+15",dia_30:"D+30",continuo:"Relacionamento contínuo"},
   procedure: {protocolo:"Protocolo",ortodontia:"Ortodontia",limpeza:"Limpeza",outros:"Outros"},
   outcome: {sem_resposta:"Sem resposta",conversa_realizada:"Conversa realizada",
     retorno_solicitado:"Retorno solicitado",agendado:"Agendado",desmarcado:"Desmarcado",carta_ar:"Carta de AR",
-    manutencao_realizada:"Manutenção realizada",mensagem_enviada:"Mensagem enviada",outro:"Outro"},
+    manutencao_realizada:"Manutenção realizada",mensagem_enviada:"Mensagem enviada",outro:"Outro",
+    promessa:"Promessa de pagamento",negociacao:"Negociação",renegociado:"Renegociação concluída",
+    pagamento:"Pagamento registrado",pagamento_informado:"Pagamento informado",visualizado:"Mensagem visualizada",sem_contato:"Sem contato",
+    parcial:"Recebimento parcial",completo:"Recebimento completo",normal:"Prioridade normal",alta:"Prioridade alta",urgente:"Prioridade urgente",
+    em_producao:"Em produção",em_revisao:"Em revisão",entregue:"Entregue",cancelada:"Cancelamento",despachada:"Despachado",recebida:"Recebido",
+    aprovado:"Aprovação",recusado:"Recusa",reaberto:"Reabertura",encerrado:"Encerramento",em_analise:"Em análise",entrevista:"Entrevista",
+    conferido:"Conferência",correcao:"Correção solicitada",pendente:"Pendente",atrasado:"Em atraso"},
   channel: {ligacao:"Ligação",ligacao_whatsapp:"Ligação e WhatsApp",whatsapp:"WhatsApp",presencial:"Presencial",carta_ar:"Carta de AR",email:"E-mail",outro:"Outro"}
 };
 export const pad=n=>String(n).padStart(2,"0");
@@ -81,4 +90,22 @@ export function team(roster,rows,missing) {
     const days=distinct(own.map(r=>r.day)).length;
     return {id,label,apps,partial,count:none?null:total(own),days,last:own[0]?.lastAt,top:byGroup(own,"action")[0]};
   }).sort((a,b)=>(b.count??-1)-(a.count??-1)||a.label.localeCompare(b.label,"pt-BR"));
+}
+
+export const metricLabel=(key,value)=>key==="area"?value:labels[key]?.[value]||value;
+const contactTypes=new Set(["Contato de retorno","Tentativa de contato","Contato de campanha"]);
+const collectionTypes=new Set(["Contato de cobrança registrado","Tentativa sem contato","Negociação registrada","Promessa registrada"]);
+export function isContact(row) {
+  return contactTypes.has(row.action)||(row.app==="lyvra"&&collectionTypes.has(row.action.split(" · ")[0]));
+}
+
+export function systems(roster,entries,unavailable,areas={}) {
+  return distinct(roster.map(r=>r.app)).map(app=>{
+    const own=entries.filter(r=>r.app===app);
+    const failed=unavailable.includes(app);
+    const counts=new Map(byGroup(own,"area").map(r=>[r.id,r.count]));
+    return {app,count:failed?null:total(own),last:own[0]?.lastAt,people:distinct(own.map(r=>r.account)).length,
+      areas:distinct([...(areas[app]||[]),...counts.keys()]).map(id=>({id,count:failed?null:counts.get(id)||0}))
+        .sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id,"pt-BR"))};
+  }).sort((a,b)=>(b.count??-1)-(a.count??-1));
 }
