@@ -1,5 +1,6 @@
 "use strict";
 
+const { auditContext, accessAudit } = require("../lib/hub-audit");
 const { teamMetrics } = require("../lib/hub-metrics");
 const { createHash } = require("node:crypto");
 const { directoryAvailability, findProfiles, steryaAccessCatalog } = require("../lib/hub-directory");
@@ -9,8 +10,8 @@ const {
   encodePassword, verifyPassword, newCode, codeHash, readOrigin, configuredApps, checkAppAuth, sessionHash, cookie, databaseRpc, rpc
 } = require("../lib/hub-auth");
 
-const reads = new Set(["session", "workspace-session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
-const writes = new Set(["metrics", "profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
+const reads = new Set(["session", "workspace-session", "central-session", "users", "launch", "authorize", "sterya-access-options", "company-directory", "companies"]);
+const writes = new Set(["access-audit", "review-access-alert", "metrics", "profiles", "login", "logout", "activate", "reset", "create", "issue-code", "update-access", "central-ticket-entry", "authorize-embed", "exchange", "introspect", "save-company"]);
 const invalidLogin = () => reject(401, "Usuário ou senha incorretos.");
 const shortTicket = /^CC-?([\da-f]{8})$/i;
 const centralTicketViews = new Set(["chamados", "acessos", "aprovacoes"]);
@@ -91,6 +92,8 @@ module.exports = async function hub(req, res) {
     const isAppCall = action === "exchange" || action === "introspect";
     if (writes.has(action) && !isAppCall && req.headers.origin !== origin) reject(403, "Origem inválida.");
     const body = bodyFor(req);
+    if (action === "access-audit" || action === "review-access-alert")
+      return res.json(await accessAudit(req,body,action === "review-access-alert"));
     if (action === "metrics") return res.json(await teamMetrics(req,body));
     const configs = configuredApps();
     if (isAppCall) {
@@ -118,8 +121,9 @@ module.exports = async function hub(req, res) {
         const encoded = await rpc("credentials", { username: account });
         if (!await verifyPassword(password, encoded)) invalidLogin();
         const value = opaque();
-        const user = await rpc("login", { username: account, expectedHash: encoded, tokenHash: digest(value) });
-        res.setHeader("Set-Cookie", cookie(value, 8 * 3600));
+        const context = auditContext(req);
+        const user = await rpc("login", { username: account, expectedHash: encoded, tokenHash: digest(value), audit:context.audit });
+        res.setHeader("Set-Cookie", [cookie(value, 8 * 3600),context.cookie]);
         return res.json({ user: withAvailability(user, configs) });
       }
       if (password.length < 6) reject(400, "Use uma senha com pelo menos 6 caracteres.");
@@ -201,10 +205,12 @@ module.exports = async function hub(req, res) {
       await databaseRpc("hub_issue_central_ticket_entry", { p_session_hash: session, p_code_hash: digest(code) });
       return res.json({ code });
     }
-    if (action === "session" || action === "workspace-session") {
-      const user = await rpc("session", { tokenHash: session });
+    if (action === "session" || action === "workspace-session" || action === "central-session") {
+      const context = auditContext(req, action === "central-session");
+      const user = await rpc("session", { tokenHash: session, audit:context.audit });
+      if (!context.exists) res.setHeader("Set-Cookie",context.cookie);
       let centralTickets = false;
-      if (action === "session" && user.grants.some(grant => grant.app === "central" || grant.app === "mentoria")) {
+      if (action !== "workspace-session" && user.grants.some(grant => grant.app === "central" || grant.app === "mentoria")) {
         const role = await databaseRpc("hub_central_ticket_role", { p_session_hash: session }).catch(() => null);
         centralTickets = ["support", "approver", "requester"].includes(role);
       }

@@ -93,6 +93,15 @@ test("Métricas • liderança, gestão, identidade única da CEO, suporte e iso
   assert.equal((await db.query("select * from hub_private.mentoria_activity")).rows.length,5);
   await assert.rejects(db.exec("set role authenticated; select * from hub_private.mentoria_activity"));
   await db.exec("reset role");
+  await db.exec(`
+    create table observed_metrics(actor text, app text);
+    create function hub_private.audit_touch(text,jsonb,text) returns void language sql as $$
+      insert into public.observed_metrics values ($1,$3)
+    $$;
+  `);
+  await db.exec(readFileSync(require.resolve("../supabase/migrations/20261228150100_hub_audit_metrics.sql"),"utf8"));
+  await db.query("select public.hub_metrics_context('1',null,null)");
+  assert.equal((await db.query("select * from observed_metrics")).rows.length,0);
   const plan=async (actor=null,native=null,role='service_role')=>db.transaction(async tx=>{
     await tx.exec("set local role "+role);
     return (await tx.query("select public.hub_metrics_context($1,$2,'2026-12-01') as plan",[actor,native])).rows[0].plan;
@@ -103,6 +112,7 @@ test("Métricas • liderança, gestão, identidade única da CEO, suporte e iso
   await assert.rejects(plan(null,null),{code:'PT401'});
   await assert.rejects(plan('4','50'),{code:'PT401'});
   assert.deepEqual(names(await plan('2')),['Pessoa 2','Pessoa 6']);
+  assert.deepEqual((await db.query("select * from observed_metrics")).rows,[{actor:"2",app:"metricas"}]);
   const manager=await plan('3');
   assert.equal(manager.access,'manager');
   assert.deepEqual(names(manager),['Pessoa 10','Pessoa 11','Pessoa 2','Pessoa 3','Pessoa 4','Pessoa 6']);

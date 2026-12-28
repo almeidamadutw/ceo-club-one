@@ -347,21 +347,22 @@ async function nativeSupport(options) {
 function selectSupportNav() {
   const privileged = user?.isSupport;
   const access = tab === "acessos" || tab === "gerenciar-acessos";
+  const audit = tab === "auditoria";
   const companies = tab === "empresas";
   const integrations = tab === "integracoes";
   const operations = tab === "operacoes" || tab === "operacao-avera";
   const mentoriaOperations = operations && mentoria?.canOperateMentoria && params.get("sistema") === "mentoria";
   const current = params.get("novo") === "1" ? "#menu-new-ticket" : tab === "aprovacoes" && ticketStaff() ? "#menu-approvals" :
-    access && privileged ? "#menu-access" : companies && privileged ? "#menu-companies" : integrations && privileged ? "#menu-integrations" :
+    audit && privileged ? "#menu-audit" : access && privileged ? "#menu-access" : companies && privileged ? "#menu-companies" : integrations && privileged ? "#menu-integrations" :
     operations && (privileged || mentoriaOperations) ? "#menu-operations" :
     tab === "pedidos-de-acesso" && ticketStaff() ? "#menu-access-tickets" : "#menu-tickets";
   active($(current));
-  return {privileged, access, companies, integrations, operations, mentoriaOperations};
+  return {privileged, access, audit, companies, integrations, operations, mentoriaOperations};
 }
 async function openSupport() {
   setTitle("Central de Suporte");
   active($("#rail-support"));
-  const {privileged, access, companies, integrations, operations, mentoriaOperations} = selectSupportNav();
+  const {privileged, access, audit, companies, integrations, operations, mentoriaOperations} = selectSupportNav();
   const isNew = params.get("novo") === "1";
   if (isNew && params.get("sistema") === "nezva" && params.get("tipo") === "cadastro_dentista") {
     const {showNezvaDentistRequest} = await import("./nezva-dentist-request.js");
@@ -382,13 +383,18 @@ async function openSupport() {
     const {mountMentoriaSupport} = await import("./integrations/mentoria-support.js");
     return mountMentoriaSupport(panel, params);
   }
-  if ((access || companies || integrations || operations) && !privileged) {
+  if ((audit || access || companies || integrations || operations) && !privileged) {
     panel.append(heading("Área restrita ao suporte", "A equipe recebe solicitações de acesso e integração pela Central."));
     if (operations && params.get("sistema") === "mentoria" && !mentoria) {
       panel.append(link(mentoriaLogin(), "Entrar com a conta da Mentoria", "primary"));
     }
     panel.append(link("/suporte/?novo=1&sistema=cc-one", "Abrir chamado", "secondary"));
     return;
+  }
+  if (audit) {
+    setTitle("Auditoria de acessos");
+    const {showAudit} = await import("./hub-audit.js");
+    return showAudit(panel);
   }
   if (integrations || operations) {
     setTitle(integrations ? "Integrações" : "Operações de suporte");
@@ -418,7 +424,7 @@ async function openSupport() {
 async function init() {
   const mentoriaPending = support && !location.hash.startsWith("#mentoria=") ? resolveMentoria() : null;
   try {
-    const result = await api(support || appId === "mentoria" ? "session" : "workspace-session");
+    const result = await api(support && !metricsPage ? "central-session" : (appId === "mentoria" || support ? "session" : "workspace-session"));
     user = result.user;
     centralTickets = result.centralTickets === true;
   } catch (error) {
@@ -451,6 +457,15 @@ async function init() {
     $("#side-sector").textContent = accountSectors(user).join(" · ") || user.username;
     $("#avatar").textContent = (user.displayName || user.username).trim().split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase();
     $("#menu-access").hidden = $("#menu-integrations").hidden = !user.isSupport;
+    const auditLink = $("#menu-audit");
+    if (auditLink && user.isSupport === true) {
+      auditLink.hidden = false;
+      const count = $("#menu-audit-count");
+      if (Number.isSafeInteger(user.auditPending) && user.auditPending > 0) {
+        count.textContent = String(user.auditPending);
+        count.hidden = false;
+      }
+    }
     $("#menu-approvals").hidden = !ticketStaff();
     if (support) {
       $("#menu-access-tickets").hidden = !ticketStaff();

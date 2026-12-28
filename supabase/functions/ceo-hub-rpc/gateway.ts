@@ -11,6 +11,7 @@ const finishFields = ["p_id", "p_actor_id", "p_status"];
 const rpcParameters: ReadonlyMap<string, readonly string[]> = new Map([
   ["central_suporte_create", ticketFields],
   ["central_support_admin_finish", finishFields],
+  ["hub_access_audit", ["p_session_hash", "p_review_id"]],
   ["hub_auth_operation", ["operation", "input"]],
   ["hub_central_ticket_role", ["p_session_hash"]],
   ["hub_claim_lyvra_legacy_account", ["p_id", "p_ticket_id", "p_actor_id", "p_action", "p_username", "p_units"]],
@@ -93,6 +94,10 @@ function allowedInput(payload: unknown): { functionName: string; args: Fields } 
   if (typeof functionName !== "string" || !object(args)) return;
   const expected = rpcParameters.get(functionName);
   if (!expected || expected.length !== Object.keys(args).length || !expected.every(key => Object.hasOwn(args, key))) return;
+  if (functionName === "hub_access_audit" &&
+    (typeof args.p_session_hash !== "string" || !hashPattern.test(args.p_session_hash) ||
+     (args.p_review_id !== null && (typeof args.p_review_id !== "string" ||
+       !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(args.p_review_id))))) return;
   if (functionName === "hub_auth_operation" &&
     (typeof args.operation !== "string" || !authOperations.has(args.operation) || !object(args.input))) return;
   if (ticketCreation.has(functionName) &&
