@@ -37,7 +37,7 @@ O botão de teste abre o WhatsApp com o pedido de 7 dias para a equipe combinar 
 
 O atalho Suporte abre `/suporte/`. A Central compartilha com a Mentoria o banco de chamados, os comprovantes e o histórico. O gerenciamento de identidades do Hub exige um chamado correspondente, encaminhado pelo suporte, aprovado pela Dra. Luciana e em execução. A senha é criada pelo usuário na área de acesso.
 
-Na abertura geral de chamados, **Sistema** exibe **CEO Club Hub** como valor fixo. Os atalhos específicos de aplicativos preenchem esse campo com o aplicativo de origem. Pedidos de acesso sempre usam o CEO Club Hub.
+A abertura geral de chamados registra o **CEO Club Hub** automaticamente. Os atalhos específicos exibem o aplicativo de origem no campo **Sistema**. Pedidos de acesso sempre usam o CEO Club Hub.
 
 ## Verificação
 
