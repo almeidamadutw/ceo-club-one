@@ -1,5 +1,5 @@
 import {api, applications, element as el, link} from "./hub-common.js";
-import {labels, pad, today, period, combine, total, distinct, byGroup, team} from "./metrics-model.js";
+import {labels, isContact, metricLabel, systems, pad, today, period, combine, total, distinct, byGroup, team} from "./metrics-model.js";
 import {button, bars, timeline, fmt, icon, dayLabel} from "./metrics-charts.js";
 
 const zone="America/Sao_Paulo";
@@ -38,11 +38,8 @@ function table(headings,records) {
 const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:zone,timeStyle:"medium"});
 const emptyError="O acesso temporário às métricas terminou.";
 const accessTitle={ceo:"Direção",manager:"Gestão",leader:"Liderança",support:"Suporte · Modo beta · Dados reais"};
-const contactTypes=["Contato de retorno","Tentativa de contato","Contato de campanha"];
 const planningActions=["Planejamento marcado como feito","Planejamento finalizado","Planejamento editado","Rascunho salvo",
   "Marcação de planejamento desfeita","Planejamento excluído","Revisão de planejamento registrada","Correção de planejamento solicitada"];
-const isContact=r=>contactTypes.includes(r.action)||(r.app==="lyvra" &&
-  ["Contato de cobrança registrado","Tentativa sem contato"].includes(r.action.split(" · ")[0]));
 const isPlanning=r=>r.app==="nezva"&&planningActions.includes(r.action);
 const categories=new Map([["@contacts",["Contatos e tentativas",isContact]],["@plans",["Ações de planejamento",isPlanning]]]);
 function matchesAction(r,choice) {
@@ -140,9 +137,11 @@ export async function showMetrics(panel) {
   showPeriod(mode);
   const app=field(fields,"app","Sistema"),unit=field(fields,"unit","Unidade");
   const account=field(fields,"account","Colaboradora"),action=field(fields,"action","Tipo de ação");
-  const procedure=field(extra,"procedure","Procedimento do NEZVA"),outcome=field(extra,"outcome","Resultado do contato");
+  const area=field(extra,"area","Área de atividade");
+  const procedure=field(extra,"procedure","Procedimento do NEZVA"),outcome=field(extra,"outcome","Resultado");
+  const step=field(extra,"step","Passo do AVERA");
   const channel=field(extra,"channel","Canal");
-  const dimensions={procedure,outcome,channel};
+  const dimensions={area,procedure,step,outcome,channel};
   const filters={app,unit,account,action,...dimensions};
   const clear=button("Limpar filtros",()=>{
     for (const input of Object.values(filters)) input.value="";
@@ -163,7 +162,7 @@ export async function showMetrics(panel) {
     el("p","","Cada ação salva precisa de uma autora identificada e de um vínculo ativo na unidade. Testes do suporte e importações automáticas ficam de fora. Uma pessoa pode atuar em vários sistemas e aparece uma única vez na equipe."),
     el("p","","O NEZVA e o AVERA separam as tentativas de contato dos resultados. Mudar a etapa para “Em contato” não comprova uma conversa. O mesmo contato pode ter um canal e um resultado, mas só soma uma ação. No NEZVA, marcar um planejamento como feito é diferente de finalizar um documento."),
     el("p","","Os períodos seguem o horário de São Paulo e a semana começa na segunda-feira. Dias ativos são os dias com registro e não medem frequência. A ausência de registros não significa que a pessoa não trabalhou."),
-    el("p","","Com a tela visível, os períodos que incluem hoje são atualizados a cada minuto. A Mentoria inclui alterações financeiras identificadas. Os registros do RE-HUMAN começaram em 23/12/2026."));
+    el("p","","Com a tela visível, os períodos que incluem hoje são atualizados a cada minuto. Em Sistemas, cada área mostra o total para os filtros atuais. O RE-HUMAN começou a registrar ações em 23/12/2026. Novos detalhes de alterações do catálogo, etapas comerciais, tarefas e decisões só aparecem quando há histórico de autoria."));
   main.append(head,controls,results,info);
   panel.replaceChildren(main);
 
@@ -264,16 +263,25 @@ export async function showMetrics(panel) {
     options(account,names(local,"account","name"),"Todas");
     // Keep the chosen activity across periods, even on days with no such activity.
     const rows=data.rows.filter(matches);
+    const available=distinct(data.roster.filter(matches).map(r=>r.app));
+    const groupedAreas=available.flatMap(id=>data.areas?.[id]||[]);
+    for(const [key,input] of Object.entries(dimensions)) {
+      const values=new Set(rows.map(r=>r[key]).filter(Boolean));
+      if (key==="area") for (const id of groupedAreas) values.add(id);
+      if (input.value) values.add(input.value);
+      const entries=key==="step"?Object.keys(labels.step).filter(id=>values.has(id)):
+        [...values].sort((a,b)=>metricLabel(key,a).localeCompare(metricLabel(key,b),"pt-BR"));
+      options(input,entries.map(value=>[value,metricLabel(key,value)]),key==="area"?"Todas":"Todos");
+      input.parentElement.hidden=entries.length===0;
+    }
+    more.hidden=Object.values(dimensions).every(input=>input.parentElement.hidden);
     const choices=sorted(rows.map(r=>r.action));
     if (action.value&&!categories.has(action.value)&&!choices.includes(action.value)) choices.push(action.value);
     const groups=[...categories].filter(([key,[,test]])=>key===action.value||rows.some(test));
     options(action,[...groups.map(([id,[text]])=>[id,text]),...choices.map(v=>[v,v])],"Todos");
-    for(const [key,input] of Object.entries(dimensions)) {
-      options(input,Object.entries(labels[key]),"Todos");
-    }
     chips.replaceChildren();
     for (const [key,input] of Object.entries(dimensions)) {
-      if (input.value) chips.append(button(labels[key][input.value]+" ×",()=>{input.value="";filter();},"mt-chip"));
+      if (input.value) chips.append(button(metricLabel(key,input.value)+" ×",()=>{input.value="";filter();},"mt-chip"));
     }
     if (selectedDay) chips.append(button("Dia "+dayLabel(selectedDay)+" ×",()=>{selectedDay="";filter();},"mt-chip"));
     render();
@@ -319,7 +327,7 @@ export async function showMetrics(panel) {
     results.append(stats);
     const group=(key,title,source=entries)=>{
       const grouped=byGroup(source,key).map(row=>({...row,label:
-        key==="app"?appName(row.id):key==="unit"?units.get(row.id):labels[key]?.[row.id]||row.id}));
+        key==="app"?appName(row.id):key==="unit"?units.get(row.id):metricLabel(key,row.id)}));
       return grouped.length?bars(title,grouped,id=>inspect(key,id)):null;
     };
     if (entries.length) {
@@ -340,16 +348,23 @@ export async function showMetrics(panel) {
       const clinical=roster.some(r=>r.app==="nezva")&&!missing.includes("nezva");
       const commercial=roster.some(r=>r.app==="avera")&&!missing.includes("avera");
       withCount("Contatos e tentativas",contacts,"action","@contacts",clinical||commercial);
-      withCount("Agendados por contato",contacts.filter(r=>r.outcome==="agendado"),"outcome","agendado",contacts.some(r=>r.outcome));
+      withCount("Agendados por contato",contacts.filter(r=>r.outcome==="agendado"),"outcome","agendado",contacts.some(r=>r.app==="nezva"||r.app==="avera"));
       withCount("Sem resposta",contacts.filter(r=>r.outcome==="sem_resposta"),"outcome","sem_resposta");
       withCount("Agendamentos",entries.filter(r=>r.action==="Agendamento registrado"),"action","Agendamento registrado");
       withCount("Ações de planejamento",entries.filter(isPlanning),"action","@plans");
       withCount("Tratamentos finalizados",entries.filter(r=>r.action==="Tratamento marcado como finalizado"),"action","Tratamento marcado como finalizado");
+      withCount("Etapas concluídas",entries.filter(r=>r.action==="Etapa de follow-up concluída"),"action","Etapa de follow-up concluída");
+      withCount("Promessas de pagamento",entries.filter(r=>r.outcome==="promessa"),"outcome","promessa");
+      if (app.value&& !["nezva","avera"].includes(app.value)) {
+        for (const item of byGroup(entries,"area").slice(0,4)) {
+          withCount(item.id,entries.filter(r=>r.area===item.id),"area",item.id);
+        }
+      }
       if (highlights.children.length) results.append(highlights);
     }
     const content=el("section","mt-content");
     const nav=el("div","mt-nav");
-    for (const [id,label] of [["team","Equipe"],["breakdown","Distribuição"],["log","Registro de ações"]]) {
+    for (const [id,label] of [["team","Equipe"],["systems","Sistemas"],["breakdown","Distribuição"],["log","Registro de ações"]]) {
       const tab=button(label,()=>{current=id;page=0;render();results.querySelector('.mt-tab[aria-pressed="true"]').focus({preventScroll:true});},"mt-tab");
       tab.setAttribute("aria-pressed",String(current===id));nav.append(tab);
     }
@@ -364,13 +379,44 @@ export async function showMetrics(panel) {
           person.top?person.top.id+" ("+fmt(person.top.count)+")":"—",person.last?dateLabel.format(new Date(person.last)):"—"];
       });
       content.append(table(["Colaboradora","Ações","Dias ativos","Ações/dia","Ação mais frequente","Última ação"],records));
+    } else if (current==="systems") {
+      const cards=el("div","mt-sources");
+      for (const source of systems(roster,entries,missing,data.areas)) {
+        const card=el("section","mt-source");
+        const header=el("div","mt-source-head");
+        const summary=el("div");
+        const name=el("h3","",appName(source.app));
+        const detail=source.count===null?"Consulta indisponível":source.count===0?"Sem registros nos filtros atuais":
+          (source.people===1?"1 pessoa":fmt(source.people)+" pessoas")+" · Última ação em "+dateLabel.format(new Date(source.last));
+        summary.append(name,el("p","mt-meta",detail));
+        if (applications[source.app]?.logo) {
+          const logo=el("img");logo.alt="";logo.src="/assets/apps/"+applications[source.app].logo;
+          header.append(logo);
+        }
+        header.append(summary,el("strong","",source.count===null?"—":fmt(source.count)));
+        card.append(header);
+        const activity=el("div","mt-source-areas");
+        for (const item of source.areas) {
+          const choose=button(item.id,()=>{
+            app.value=source.app;
+            area.value=item.id;
+            inspect("area",item.id);
+          },"mt-source-pick");
+          choose.append(el("strong","",item.count===null?"—":fmt(item.count)));
+          choose.disabled=!item.count;
+          activity.append(choose);
+        }
+        card.append(activity);
+        cards.append(card);
+      }
+      content.append(el("p","mt-note","Ações por área nos filtros atuais. Selecione uma área com registros para ver quem fez cada ação."),cards);
     } else if (current==="breakdown") {
       const groups=el("div","mt-groups");
       const apps=sorted(roster.map(r=>r.app)).map(id=>({id,label:appName(id),
         count:missing.includes(id)?null:total(entries.filter(r=>r.app===id))})).sort((a,b)=>(b.count??-1)-(a.count??-1));
       groups.append(bars("Ações por sistema",apps,id=>inspect("app",id)));
-      for (const [key,title] of [["action","Ações por tipo"],["procedure","Procedimentos"],["unit","Ações por unidade"],
-        ["outcome","Resultados dos contatos"],["channel","Canais de contato"]]) {
+      for (const [key,title] of [["area","Áreas de atividade"],["action","Ações por tipo"],["step","Passos do AVERA"],["procedure","Procedimentos"],["unit","Ações por unidade"],
+        ["outcome","Resultados"],["channel","Canais de contato"]]) {
         const chart=group(key,title);
         if (chart) groups.append(chart);
       }
@@ -389,7 +435,7 @@ export async function showMetrics(panel) {
       content.append(pager);
       if (entries.length) content.append(table(["Último registro","Colaboradora","Sistema","Unidade","Ação e detalhes","Qtd."],
         entries.slice(page*30,(page+1)*30).map(r=>[dateLabel.format(new Date(r.lastAt)),people.get(r.account),appName(r.app),
-          units.get(r.unit),stacked(r.action,[labels.procedure[r.procedure],labels.outcome[r.outcome],labels.channel[r.channel]].filter(Boolean).join(" · ")),fmt(r.count)])));
+          units.get(r.unit),stacked(r.action,distinct([r.area,labels.procedure[r.procedure],labels.step[r.step],labels.outcome[r.outcome],labels.channel[r.channel]].filter(Boolean)).join(" · ")),fmt(r.count)])));
     }
     results.append(content);
   }

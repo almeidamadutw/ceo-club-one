@@ -37,3 +37,21 @@ test("Período personalizado não soma duas vezes, nem mistura perfis ou fontes 
   assert.throws(()=>combine([a,{...b,access:"support"}],range));
   assert.throws(()=>combine([a,a],range));
 });
+
+test("Sistemas • diferencia zero, indisponível e atribuição única por área",async()=>{
+  const {systems,isContact,metricLabel}=await model;
+  const roster=[{app:"lyvra",account:1},{app:"lyvra",account:1},{app:"sterya",account:2},{app:"re-human",account:3}];
+  const rows=["Promessa registrada","Negociação registrada","Contato de cobrança registrado · WhatsApp","Análise de boleto registrada"]
+    .map(action=>({app:"lyvra",area:"Cobrança",action,account:1,count:1}));
+  const [finance,materials,hr]=systems(roster,rows,["re-human"],{lyvra:["Cobrança","Notas fiscais"],sterya:["Peças"],"re-human":["Ponto"]});
+  assert.equal(finance.people,1);
+  assert.equal(finance.count,4);
+  assert.equal(finance.areas[0].count,4);
+  assert.equal(finance.areas[1].count,0);
+  assert.equal(materials.count,0);
+  assert.equal(hr.count,null);
+  assert.equal(hr.areas[0].count,null);
+  assert.equal(rows.filter(isContact).length,3);
+  assert.equal(metricLabel("area","Follow-up"),"Follow-up");
+  assert.equal(metricLabel("outcome","parcial"),"Recebimento parcial");
+});
