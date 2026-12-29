@@ -44,7 +44,7 @@ function metricsFixture(t) {
       assert.equal(body.p_session_hash,digest(cookie));
       return fixture.denied ? Response.json({code:"PT403",message:"Acesso restrito"},{status:403}):Response.json(plan);
     }
-    if (body.p_app==="nezva") return fixture.nezva();
+    if (body.p_app==="nezva") return fixture.nezva(body);
     assert.deepEqual(body,{p_app:"lyvra",p_units:["salto","sorocaba"],p_subjects:[subject,other],
       p_token:connection.token,p_from:"2026-12-01",p_until:"2027-01-01"});
     return Response.json(fixture.lyvra);
@@ -78,6 +78,56 @@ test("Reports • no cross-account or credential leaks, failure and revocation a
   const count=fixture.calls;
   assert.equal((await call()).code,403);
   assert.equal(fixture.calls,count+1);
+});
+
+test("Métricas individuais • autor da sessão, unidade e recusa de totais de terceiros",async t=>{
+  const f=metricsFixture(t);
+  const [other,,own]=f.plan.roster;
+  f.plan.access="self";
+  f.plan.actor=own.account;
+  f.plan.roster=[own];
+  const event={subject:own.subject,unit:own.nativeUnit,day:"2026-12-04",lastAt:"2026-12-04T15:00:00Z",action:"Planejamento finalizado",count:2};
+  let sent;
+  f.nezva=body=>{
+    sent=body;
+    return Response.json([event,{...event,subject:other.subject,count:150},{...event,unit:"casal-odonto-salto",count:300}]);
+  };
+  for(const key of ["account","subject","role","app","unit","access","viewer","actor"]) {
+    assert.equal((await f.call({month:"2026-12",[key]:other.account})).code,400);
+  }
+  assert.equal(f.calls,0);
+  assert.deepEqual((await f.call({month:null})).body,{access:"self"});
+  assert.equal(f.calls,1);
+  const res=await f.call();
+  assert.equal(res.code,200);
+  assert.deepEqual(sent.p_subjects,[own.subject]);
+  assert.deepEqual(sent.p_units,[own.nativeUnit]);
+  assert.equal(res.body.viewer,own.account);
+  assert.deepEqual(res.body.roster.map(r=>r.account),[own.account]);
+  assert.deepEqual(res.body.rows.map(r=>[r.account,r.count]),[[own.account,2]]);
+  assert.deepEqual(Object.keys(res.body.areas),["nezva"]);
+  for(const value of [other.account,other.subject,own.subject,f.connection.token]) assert.ok(!JSON.stringify(res.body).includes(value));
+  for (const roster of [[],[other],[own,other]]) {
+    const calls=f.calls;
+    f.plan.roster=roster;
+    assert.equal((await f.call()).code,403);
+    assert.equal(f.calls,calls+1);
+  }
+  f.plan.roster=[own];
+  delete f.plan.actor;
+  assert.equal((await f.call()).code,403);
+});
+
+test("Métricas • sessão expirada não assume a identidade da Central",async t=>{
+  const f=metricsFixture(t);
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    calls++;
+    return Response.json({code:"PT401",message:"Sessão expirada"},{status:401});
+  });
+  const stale="__Host-hub="+"A".repeat(43)+"; __Host-hub-mentoria="+"B".repeat(43);
+  assert.equal((await f.call(undefined,{cookie:stale})).code,401);
+  assert.equal(calls,1);
 });
 
 function nezvaFixture(t) {

@@ -9,6 +9,7 @@ export function button(text,action,className="secondary") {
   return b;
 }
 const paths={
+  systems:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   reload:"M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6",
   activity:"M2 12h5l3-9 4 18 3-9h5",
   people:"M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 6.5M22 21v-2a4 4 0 0 0-4-4",

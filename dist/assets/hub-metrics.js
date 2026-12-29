@@ -37,7 +37,7 @@ function table(headings,records) {
 
 const clock=new Intl.DateTimeFormat("pt-BR",{timeZone:zone,timeStyle:"medium"});
 const emptyError="O acesso temporário às métricas terminou.";
-const accessTitle={ceo:"Direção",manager:"Gestão",leader:"Liderança",support:"Suporte · Modo beta · Dados reais"};
+const accessTitle={self:"Visão individual",ceo:"Direção",manager:"Gestão",leader:"Liderança",support:"Suporte · Modo beta · Dados reais"};
 const planningActions=["Planejamento marcado como feito","Planejamento finalizado","Planejamento editado","Rascunho salvo",
   "Marcação de planejamento desfeita","Planejamento excluído","Revisão de planejamento registrada","Correção de planejamento solicitada"];
 const isPlanning=r=>r.app==="nezva"&&planningActions.includes(r.action);
@@ -52,10 +52,10 @@ function stacked(main,detail) {
   return wrapper;
 }
 
-export async function showMetrics(panel) {
+export async function showMetrics(panel,viewer) {
   const now=today(),year=Number(now.slice(0,4));
   let mode="month",data=null,request=0,current="team",page=0,expiryTimer,deadline,until,refreshTimer;
-  let selectedDay="",lastSync=0,closed=false,loading=false;
+  let selectedDay="",lastSync=0,closed=false,loading=false,personal=false;
   const main=el("section","mt-panel");
   const head=el("div","mt-head");
   const title=el("div","mt-title");
@@ -65,7 +65,8 @@ export async function showMetrics(panel) {
   const brand=el("div","mt-logo");
   brand.append(logo);
   const copy=el("div");
-  copy.append(audience,el("h1","","Métricas da equipe"));
+  const heading=el("h1","","Métricas");
+  copy.append(audience,heading);
   title.append(brand,copy);
   const update=el("div","mt-update");
   const status=el("span","mt-meta");
@@ -137,6 +138,7 @@ export async function showMetrics(panel) {
   showPeriod(mode);
   const app=field(fields,"app","Sistema"),unit=field(fields,"unit","Unidade");
   const account=field(fields,"account","Colaboradora"),action=field(fields,"action","Tipo de ação");
+  account.parentElement.hidden=true;
   const area=field(extra,"area","Área de atividade");
   const procedure=field(extra,"procedure","Procedimento do NEZVA"),outcome=field(extra,"outcome","Resultado");
   const step=field(extra,"step","Passo do AVERA");
@@ -145,7 +147,7 @@ export async function showMetrics(panel) {
   const filters={app,unit,account,action,...dimensions};
   const clear=button("Limpar filtros",()=>{
     for (const input of Object.values(filters)) input.value="";
-    selectedDay="";current="team";filter();
+    selectedDay="";current=personal?"systems":"team";filter();
   },"text-btn");
   const chips=el("div","mt-chips");
   function updateExtra() {
@@ -159,7 +161,7 @@ export async function showMetrics(panel) {
   const results=el("div","mt-results");
   const info=el("details","mt-info");
   info.append(el("summary","","Como as ações são contadas?"),
-    el("p","","Cada ação salva precisa de uma autora identificada e de um vínculo ativo na unidade. Testes do suporte e importações automáticas ficam de fora. Uma pessoa pode atuar em vários sistemas e aparece uma única vez na equipe."),
+    el("p","","Cada ação salva precisa de uma autora identificada e de um vínculo ativo na unidade. Testes do suporte e importações automáticas ficam de fora."),
     el("p","","O NEZVA e o AVERA separam as tentativas de contato dos resultados. Mudar a etapa para “Em contato” não comprova uma conversa. O mesmo contato pode ter um canal e um resultado, mas só soma uma ação. No NEZVA, marcar um planejamento como feito é diferente de finalizar um documento."),
     el("p","","Os períodos seguem o horário de São Paulo e a semana começa na segunda-feira. Dias ativos são os dias com registro e não medem frequência. A ausência de registros não significa que a pessoa não trabalhou."),
     el("p","","Com a tela visível, os períodos que incluem hoje são atualizados a cada minuto. Em Sistemas, cada área mostra o total para os filtros atuais. O RE-HUMAN começou a registrar ações em 23/12/2026. Novos detalhes de alterações do catálogo, etapas comerciais, tarefas e decisões só aparecem quando há histórico de autoria."));
@@ -170,7 +172,8 @@ export async function showMetrics(panel) {
     closed=true;request++;data=null;
     clearTimeout(expiryTimer);clearTimeout(refreshTimer);
     window.removeEventListener("focus",resume);
-    document.removeEventListener("visibilitychange",resume);
+    document.removeEventListener("visibilitychange",visibility);
+    window.removeEventListener("pagehide",conceal);
     panel.replaceChildren(el("h2","","Acesso restrito"),el("p","hint",message),link("/espaco/","Área de trabalho","secondary"));
   }
   function expired() {
@@ -182,11 +185,24 @@ export async function showMetrics(panel) {
     expiryTimer=setTimeout(scheduleExpiry,Math.min(2147483647,Math.ceil(deadline-performance.now())+10));
   }
   function resume() {
-    if (expired() || document.hidden || loading || !main.isConnected) return;
+    if (expired() || document.hidden || loading || main.hidden || !main.isConnected) return;
     if (Date.now()-lastSync>5000) load(true);
   }
+  // On shared computers revalidate the signed-in account before displaying a
+  // background tab again, including previous months and cached history entries.
+  function conceal() {
+    main.hidden=true;
+    request++;
+    clearTimeout(refreshTimer);
+    loading=false;
+  }
+  function visibility() {
+    if (document.hidden) return conceal();
+    if (main.hidden && !expired()) load(true);
+  }
   window.addEventListener("focus",resume);
-  document.addEventListener("visibilitychange",resume);
+  document.addEventListener("visibilitychange",visibility);
+  window.addEventListener("pagehide",conceal);
   async function load(quiet=false) {
     if (expired()) return;
     clearTimeout(refreshTimer);
@@ -208,6 +224,10 @@ export async function showMetrics(panel) {
         const batch=await Promise.all(range.months.slice(i,i+2).map(async key=>{
           const started=performance.now();
           const response=await api("metrics",{month:key});
+          if (response.viewer!==viewer || (response.access==="self" && (!viewer ||
+            response.roster.some(r=>r.account!==viewer) || response.rows.some(r=>r.account!==viewer)))) {
+            throw Object.assign(new Error("A conta mudou. Abra o Métricas novamente pelo Hub."),{status:403});
+          }
           if (!Array.isArray(response.rows)) throw new Error("Período indisponível.");
           if (response.expiresAt) response.deadline=started+response.remainingMs;
           return response;
@@ -226,7 +246,15 @@ export async function showMetrics(panel) {
       }
       const changed=!data || JSON.stringify([data.range,data.rows,data.roster,data.unavailable,data.access,data.expiresAt])!==
         JSON.stringify([range,next.rows,next.roster,next.unavailable,next.access,next.expiresAt]);
+      if (personal!==(next.access==="self")) {
+        personal=next.access==="self";
+        current=personal?"systems":"team";
+        page=0;
+      }
       data=next;
+      heading.textContent=personal?"Minhas métricas":"Métricas da equipe";
+      account.parentElement.hidden=personal;
+      fields.classList.toggle("mt-personal",personal);
       lastSync=Date.now();
       status.textContent="Atualizado às "+clock.format(lastSync);
       audience.textContent=accessTitle[data.access];
@@ -240,12 +268,13 @@ export async function showMetrics(panel) {
     } catch(error) {
       if(seq!==request) return;
       if([401,403].includes(error.status)) return stop(error.message);
+      if (main.hidden) return stop("Entre novamente para confirmar sua conta.");
       data=null;
       status.textContent="Consulta indisponível";
       results.replaceChildren(el("p","notice",error.message),button("Tentar novamente",()=>load()));
     } finally {
       if (seq===request && !closed) {
-        loading=false;reload.disabled=false;
+        loading=false;reload.disabled=false;main.hidden=false;
         if (data?.range.to>=today() || (quiet&&!data)) refreshTimer=setTimeout(resume,60000);
       }
     }
@@ -260,7 +289,8 @@ export async function showMetrics(panel) {
     const names=(rows,key,title)=>[...new Map(rows.map(r=>[r[key],r[title]]))].sort((a,b)=>a[1].localeCompare(b[1],"pt-BR"));
     options(unit,names(eligible,"unit","unitName"),"Todas");
     const local=eligible.filter(r=>!unit.value || r.unit===unit.value);
-    options(account,names(local,"account","name"),"Todas");
+    if (personal) account.replaceChildren();
+    else options(account,names(local,"account","name"),"Todas");
     // Keep the chosen activity across periods, even on days with no such activity.
     const rows=data.rows.filter(matches);
     const available=distinct(data.roster.filter(matches).map(r=>r.app));
@@ -316,7 +346,9 @@ export async function showMetrics(panel) {
     if (!roster.length) {results.append(el("p","empty","Nenhuma colaboradora com vínculo ativo para estes filtros."));return;}
     const stats=el("div","mt-stats");
     for (const [key,name,value] of [
-      ["activity","Ações registradas",fmt(n)],["people","Pessoas com registro",active.length+" de "+people.size],
+      ["activity","Ações registradas",fmt(n)],personal
+        ? ["systems","Sistemas com ações",fmt(distinct(entries.map(r=>r.app)).length)]
+        : ["people","Pessoas com registro",active.length+" de "+people.size],
       ["calendar","Dias ativos",fmt(days)],["chart","Ações por dia ativo",days?fmt(n/days):"—"]
     ]) {
       const item=el("div");
@@ -334,7 +366,7 @@ export async function showMetrics(panel) {
       const charts=el("div","mt-charts");
       const progress=timeline(entries,selectedDay?{from:selectedDay,to:selectedDay}:data.range,id=>inspect("day",id));
       if (detailOpen) progress.querySelector("details").open=true;
-      charts.append(progress,account.value?group("action","Ações da colaboradora"):
+      charts.append(progress,personal?group("action","Minhas ações por tipo"):account.value?group("action","Ações da colaboradora"):
         bars("Ações por colaboradora",active,id=>inspect("account",id),active.length>5?"Role para ver todas":""));
       results.append(charts);
       const highlights=el("div","mt-highlights");
@@ -365,12 +397,13 @@ export async function showMetrics(panel) {
     const content=el("section","mt-content");
     const nav=el("div","mt-nav");
     for (const [id,label] of [["team","Equipe"],["systems","Sistemas"],["breakdown","Distribuição"],["log","Registro de ações"]]) {
+      if (personal && id==="team") continue;
       const tab=button(label,()=>{current=id;page=0;render();results.querySelector('.mt-tab[aria-pressed="true"]').focus({preventScroll:true});},"mt-tab");
       tab.setAttribute("aria-pressed",String(current===id));nav.append(tab);
     }
     content.append(nav);
     if (!entries.length && !allMissing) content.append(el("p","mt-note","Nenhuma ação encontrada nos registros disponíveis para estes filtros."));
-    if (current==="team") {
+    if (current==="team" && !personal) {
       const records=everyone.map(person=>{
         const name=stacked(button(person.label,()=>inspect("account",person.id),"mt-person"),person.apps.map(appName).join(" · "));
         const count=el("strong","",person.count===null?"—":fmt(person.count));
@@ -387,7 +420,7 @@ export async function showMetrics(panel) {
         const summary=el("div");
         const name=el("h3","",appName(source.app));
         const detail=source.count===null?"Consulta indisponível":source.count===0?"Sem registros nos filtros atuais":
-          (source.people===1?"1 pessoa":fmt(source.people)+" pessoas")+" · Última ação em "+dateLabel.format(new Date(source.last));
+          (personal?"":(source.people===1?"1 pessoa":fmt(source.people)+" pessoas")+" · ")+"Última ação em "+dateLabel.format(new Date(source.last));
         summary.append(name,el("p","mt-meta",detail));
         if (applications[source.app]?.logo) {
           const logo=el("img");logo.alt="";logo.src="/assets/apps/"+applications[source.app].logo;
@@ -409,7 +442,8 @@ export async function showMetrics(panel) {
         card.append(activity);
         cards.append(card);
       }
-      content.append(el("p","mt-note","Ações por área nos filtros atuais. Selecione uma área com registros para ver quem fez cada ação."),cards);
+      content.append(el("p","mt-note",personal?"Escolha uma área para ver suas ações no período.":
+        "Ações por área nos filtros atuais. Selecione uma área com registros para ver quem fez cada ação."),cards);
     } else if (current==="breakdown") {
       const groups=el("div","mt-groups");
       const apps=sorted(roster.map(r=>r.app)).map(id=>({id,label:appName(id),
@@ -423,7 +457,7 @@ export async function showMetrics(panel) {
       content.append(groups);
     } else {
       const pager=el("div","mt-pager");
-      pager.append(el("span","","Por dia, colaboradora e atividade · "+fmt(n)+" ações"));
+      pager.append(el("span","",(personal?"Por dia e atividade":"Por dia, colaboradora e atividade")+" · "+fmt(n)+" ações"));
       const pages=Math.ceil(entries.length/30);
       page=Math.min(page,Math.max(pages-1,0));
       if (pages>1) {
@@ -433,8 +467,8 @@ export async function showMetrics(panel) {
         pager.append(back,el("span","",(page+1)+" de "+pages),next);
       }
       content.append(pager);
-      if (entries.length) content.append(table(["Último registro","Colaboradora","Sistema","Unidade","Ação e detalhes","Qtd."],
-        entries.slice(page*30,(page+1)*30).map(r=>[dateLabel.format(new Date(r.lastAt)),people.get(r.account),appName(r.app),
+      if (entries.length) content.append(table(["Último registro",...(personal?[]:["Colaboradora"]),"Sistema","Unidade","Ação e detalhes","Qtd."],
+        entries.slice(page*30,(page+1)*30).map(r=>[dateLabel.format(new Date(r.lastAt)),...(personal?[]:[people.get(r.account)]),appName(r.app),
           units.get(r.unit),stacked(r.action,distinct([r.area,labels.procedure[r.procedure],labels.step[r.step],labels.outcome[r.outcome],labels.channel[r.channel]].filter(Boolean)).join(" · ")),fmt(r.count)])));
     }
     results.append(content);

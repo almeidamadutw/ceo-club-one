@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {PGlite} = require("@electric-sql/pglite");
 
-test("Métricas • liderança, gestão, identidade única da CEO, suporte e isolamento de empresa", async t => {
+test("Métricas • visão individual, liderança, gestão, CEO, suporte e isolamento de empresa", async t => {
   const db=await PGlite.create();
   t.after(()=>db.close());
   const migration=readFileSync(require.resolve("../supabase/migrations/20261223142314_hub_team_metrics.sql"),"utf8");
@@ -100,19 +100,40 @@ test("Métricas • liderança, gestão, identidade única da CEO, suporte e iso
     $$;
   `);
   await db.exec(readFileSync(require.resolve("../supabase/migrations/20261228150100_hub_audit_metrics.sql"),"utf8"));
+  const personal=readFileSync(require.resolve("../supabase/migrations/20261229132000_hub_personal_metrics.sql"),"utf8");
+  await db.exec(personal);
+  await db.exec(personal);
   await db.query("select public.hub_metrics_context('1',null,null)");
+  const menu=async actor=>(await db.query("select public.hub_metrics_context($1,null,null) as result",[actor])).rows[0].result;
+  const shortcut=await menu('4');
+  assert.equal(shortcut.access,'self');
+  assert.deepEqual(Object.keys(shortcut).sort(),['access','checkedAt','expiresAt']);
   assert.equal((await db.query("select * from observed_metrics")).rows.length,0);
   const plan=async (actor=null,native=null,role='service_role')=>db.transaction(async tx=>{
     await tx.exec("set local role "+role);
     return (await tx.query("select public.hub_metrics_context($1,$2,'2026-12-01') as plan",[actor,native])).rows[0].plan;
   });
   const names=plan=>[...new Set(plan.roster.map(row=>row.name))].sort();
-  for(const account of ['4','7','8','9']) await assert.rejects(plan(account),{code:'PT403'});
+  for(const account of ['8','9','12']) await assert.rejects(plan(account),{code:'PT403'});
   for(const role of ['anon','authenticated']) await assert.rejects(plan('1',null,role),{code:'42501'});
   await assert.rejects(plan(null,null),{code:'PT401'});
   await assert.rejects(plan('4','50'),{code:'PT401'});
   assert.deepEqual(names(await plan('2')),['Pessoa 2','Pessoa 6']);
   assert.deepEqual((await db.query("select * from observed_metrics")).rows,[{actor:"2",app:"metricas"}]);
+  async function own(id) {
+    const result=await plan(id);
+    assert.equal(result.access,'self');
+    assert.deepEqual(names(result),['Pessoa '+id]);
+    assert.ok(result.roster.every(item=>item.account===result.actor));
+    assert.equal(result.expiresAt,null);
+    return result;
+  }
+  const individual=await own('4');
+  assert.deepEqual(individual.roster.map(m=>m.app),['central','lyvra']);
+  assert.deepEqual(individual.events.map(m=>m.action),['Chamado aberto']);
+  assert.deepEqual((await own('6')).events,[]);
+  await own('7'); // A local title does not imply the verified CEO identity.
+  await own('10');
   const manager=await plan('3');
   assert.equal(manager.access,'manager');
   assert.deepEqual(names(manager),['Pessoa 10','Pessoa 11','Pessoa 2','Pessoa 3','Pessoa 4','Pessoa 6']);
@@ -125,16 +146,16 @@ test("Métricas • liderança, gestão, identidade única da CEO, suporte e iso
   assert.equal(manager.events.find(e=>e.area==='Acompanhamento').count,1);
   assert.doesNotMatch(JSON.stringify(manager.events),/reservado|Aluno|Teste/);
   assert.deepEqual((await plan('2')).events,[]);
-  await assert.rejects(plan('11'),{code:'PT403'});
+  await own('11');
   await db.exec("insert into hub_private.metric_interim_managers values(uid(11),uid(11),now()+interval '1 day')");
   const temporary=await plan('11');
   assert.equal(temporary.access,'manager');
   assert.ok(Date.parse(temporary.expiresAt)>Date.parse(temporary.checkedAt));
   assert.ok(names(temporary).includes('Pessoa 4') && !names(temporary).includes('Pessoa 5'));
   await db.exec("update hub_private.grants set role='operator' where account_id=uid(11)");
-  await assert.rejects(plan('11'),{code:'PT403'});
+  await own('11');
   await db.exec("update hub_private.grants set role='admin' where account_id=uid(11); update hub_private.metric_interim_managers set expires_at=now()");
-  await assert.rejects(plan('11'),{code:'PT403'});
+  await own('11');
   const support=await plan('1');
   assert.equal(support.access,'support');
   assert.equal(names(support).length,8);
@@ -143,5 +164,21 @@ test("Métricas • liderança, gestão, identidade única da CEO, suporte e iso
   await assert.rejects(plan(null,'50'),{code:'PT403'});
   await assert.rejects(plan(null,'51'),{code:'PT403'});
   await db.exec("delete from hub_private.grants where role='gestora'");
-  await assert.rejects(plan('3'),{code:'PT403'});
+  assert.deepEqual((await own('3')).roster.map(m=>m.app),['mentoria']);
+  await db.exec(`
+    insert into hub_private.grants values
+      (uid(6),'nezva','operator',uid(66),'{casal-odonto-salto,casal-odonto-sorocaba}'),
+      (uid(5),'nezva','operator',uid(55),'{casal-odonto-salto}'),
+      (uid(5),'central','requester',uid(55),'{salto}');
+    update hub_private.accounts set display_name='Pessoa 6' where id=uid(5);
+    insert into public.central_suporte_events values (uid(55),uid(44),'2026-12-13T12:00Z','reply');
+  `);
+  const multiple=await own('6');
+  assert.deepEqual(multiple.roster.map(m=>m.app+'-'+m.unit),['avera-salto','nezva-salto','nezva-sorocaba']);
+  assert.notEqual(multiple.roster[0].subject,multiple.roster[1].subject);
+  assert.equal(multiple.events.length,0);
+  assert.deepEqual((await own('4')).events.map(m=>m.action),['Chamado aberto']);
+  await db.exec("delete from hub_private.grants where account_id=uid(6)");
+  await assert.rejects(plan('6'),{code:'PT403'});
+  await assert.rejects(menu('6'),{code:'PT403'});
 });

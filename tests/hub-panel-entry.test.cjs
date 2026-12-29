@@ -23,6 +23,7 @@ function node(tag) {
     classList: { add() {}, toggle() {} },
     setAttribute() {}, addEventListener() {}, after() {},
     append(...children) { this.children.push(...children); },
+    prepend(...children) { this.children.unshift(...children); },
     remove() { this.isConnected = false; },
   };
 }
@@ -48,6 +49,10 @@ async function openPanel(t, status = 200, authorizationDelay = 5_000) {
     if (path === "/api/hub?action=workspace-session") {
       return Response.json({ user: { displayName: "Teste", grants: [grant] } });
     }
+    if (path === "/api/hub?action=metrics") {
+      assert.deepEqual(JSON.parse(options.body), { month: null });
+      return Response.json({ access: "self" });
+    }
     requests.push({ path, body: JSON.parse(options.body) });
     return new Promise(resolve => setTimeout(() => {
       resolve(Response.json(status === 200 ? { callback } : { error: "Sessão encerrada" }, { status }));
@@ -59,6 +64,7 @@ async function openPanel(t, status = 200, authorizationDelay = 5_000) {
   });
   await new Promise(resolve => setImmediate(resolve));
   const panel = document.querySelector("#panel");
+  assert.ok(document.querySelector("#rail-apps").children.some(n=>n.href==="/espaco/?app=metricas"));
   const frame = panel.children.find(n => n.tag === "iframe");
   const entry = panel.children.find(n => n.tag === "section");
   const retry = entry.children.find(n => n.tag === "a" && n.href === workspace);
