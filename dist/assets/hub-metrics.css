@@ -29,6 +29,10 @@
 .mt-controls label {min-width:0;font-size:.8rem;color:#43516a}
 .mt-controls select,.mt-controls input[type=date] {min-height:2.45rem;font-size:.9rem;font-weight:460;padding:.42rem .5rem;border-color:#c9d3e2;text-overflow:ellipsis}
 .mt-fields {display:grid;grid-template-columns:1fr 1fr 1.3fr 1.4fr auto;align-items:end;gap:.8rem}
+@container metrics (width > 49rem) {
+  .mt-fields.mt-personal {grid-template-columns:1fr 1fr 1.4fr auto}
+  .mt-fields.mt-personal:not(.mt-extra)>label:nth-child(4) {grid-column:auto}
+}
 .mt-more {width:100%}
 .mt-more[aria-expanded=true] {background:#eef1fa}
 .mt-extra {grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -108,6 +112,7 @@
   .mt-stats,.mt-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
   .mt-fields:not(.mt-extra)>label:nth-child(4) {grid-column:auto}
   .mt-more,.mt-extra label:last-child {grid-column:1/-1}
+  .mt-personal .mt-more {grid-column:auto}
   .mt-charts,.mt-groups {grid-template-columns:minmax(0,1fr)}
   .mt-update {width:100%;justify-content:space-between}
   .mt-controls,.mt-charts>section,.mt-groups>section {padding:.9rem}

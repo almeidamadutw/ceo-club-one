@@ -41,7 +41,7 @@ function metricsShortcut() {
   if (grid) {
     const card = link(metricsHref(),"","app-card");
     const info = element("div","app-info");
-    info.append(element("strong","","Métricas"),element("span","","Ações e produtividade da equipe"));
+    info.append(element("strong","","Métricas"),element("span","",metricsAccess.access==="self"?"Minhas ações e resultados":"Ações e produtividade da equipe"));
     card.append(metricsMark(),info);
     grid.prepend(card);
   }
@@ -61,13 +61,13 @@ function metricsShortcut() {
 async function openMetrics() {
   setTitle("Métricas");
   if (!user && !mentoria) {
-    panel.append(heading("Métricas","Entre para consultar as ações da equipe."),
+    panel.append(heading("Métricas","Entre para consultar suas métricas."),
       link(loginPath(appHref("metricas")),"Entrar pelo Hub","primary"),
       link(mentoriaLogin(),"Entrar pela Mentoria","secondary"));
     return;
   }
   const {showMetrics} = await import("./hub-metrics.js");
-  return showMetrics(panel);
+  return showMetrics(panel,user?.id??null);
 }
 
 function logo(id) {
@@ -499,8 +499,7 @@ async function init() {
   else openHome();
 
   // A slow metrics service must never block the rest of the Hub.
-  if (user?.isSupport || user?.grants.some(g => ["leader","gestora","gestor","approver","admin"].includes(g.role))
-      || (!user && mentoria?.role === "approver")) {
+  if (user || mentoria?.role === "approver") {
     metricsAccess = await api("metrics",{month:null}).catch(()=>null);
     if (metricsAccess) metricsShortcut();
   }

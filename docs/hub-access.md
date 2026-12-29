@@ -124,6 +124,14 @@ Em **Operações → CEO Club Mentoria → Biblioteca**, mantenha pastas, arquiv
 
 Abra **Métricas** pelo cartão do Hub ou pela barra lateral em `/espaco/?app=metricas`. A CEO que já usa a Central pela Mentoria pode entrar diretamente em `/suporte/?aba=metricas` com sua identidade verificada. Se houver duas sessões, a do Hub tem prioridade. A sessão da Central não amplia o alcance de uma conta comum do Hub.
 
+### Visão individual
+
+Em **Minhas métricas**, cada colaboradora acompanha as ações da própria conta nos sistemas e nas unidades aos quais está vinculada. O painel mostra ações registradas, sistemas com ações, dias ativos e média por dia ativo. O gráfico por tipo de ação e as abas **Sistemas**, **Distribuição** e **Registro de ações** usam o mesmo recorte. Selecione o período, o sistema, a unidade ou a atividade. A aba **Equipe**, as comparações entre pessoas e o filtro de colaboradora ficam disponíveis apenas para os perfis com visão de equipe.
+
+A [migração de acesso individual](../supabase/migrations/20261229132000_hub_personal_metrics.sql) usa a identidade da sessão do Hub. A função de banco de dados verifica os vínculos ativos e restringe a consulta individual à própria conta antes de selecionar conectores e eventos. A API confirma a correspondência de cada vínculo com a conta. A consulta aceita somente o mês e recusa filtros de conta ou função enviados pelo navegador. Consultar os meses consecutivos exige a mesma autorização em cada mês. O painel se oculta quando a aba fica em segundo plano e confirma a identidade antes de reaparecer. Uma sessão expirada do Hub exige novo acesso, mesmo se houver outra sessão aberta na Central.
+
+### Visão de equipe
+
 As contas habilitadas aparecem de acordo com os vínculos atuais, mesmo sem atividade registrada. O período padrão vai do primeiro dia do mês até hoje, no horário de São Paulo. **Hoje**, **Semana** (desde segunda-feira), **Mês** e **Personalizado** permitem consultar até 367 dias. Selecione **Aplicar** depois de preencher as datas personalizadas. Ao voltar à tela depois de cinco segundos ou mais, o painel consulta os registros novamente. Períodos em andamento são atualizados a cada minuto enquanto a tela está visível. **Atualizar** força uma consulta imediata.
 
 - Escolha sistema, unidade, colaboradora e tipo de ação. Em **Mais filtros**, selecione a área de atividade. Conforme os registros disponíveis, também é possível escolher o passo do AVERA, procedimento do NEZVA, resultado ou canal. Os filtros valem para totais, gráficos e registros.
@@ -134,7 +142,7 @@ As contas habilitadas aparecem de acordo com os vínculos atuais, mesmo sem ativ
 
 - A liderança do AVERA vê apenas o CRC nas unidades do vínculo de liderança.
 - A gestão do LYVRA ou do STERYA vê os sistemas das unidades de gestão. O acesso financeiro à Mentoria exige também o vínculo correspondente.
-- O perfil administrativo do NEZVA não libera a gestão por si só. A função temporária exige uma linha privada em `hub_private.metric_interim_managers`, com conta, perfil nativo e validade exclusiva. O banco valida o prazo em toda consulta. A tela descarta o painel após o vencimento. A função clínica é independente.
+- O perfil administrativo do NEZVA não libera a gestão por si só. A função temporária exige uma linha privada em `hub_private.metric_interim_managers`, com conta, perfil nativo e validade exclusiva. O banco valida o prazo em toda consulta. A tela descarta o painel após o vencimento. Ao abrir de novo, uma conta com vínculo clínico ativo volta à visão individual se não tiver outra autorização de equipe.
 - A identidade da CEO fica vinculada à única aprovadora verificada na instalação e precisa continuar ativa na Central. A conta de suporte verificada pelo Hub tem leitura completa e fica fora da produção da equipe.
 - Os testes dos cinco aplicativos operacionais usam o botão **Modo beta** dentro de cada painel. O Hub fornece a identidade do suporte, e cada sistema a valida. A Mentoria mantém o fluxo anterior.
 
@@ -142,7 +150,7 @@ A função `hub_metrics_context` é exclusiva do serviço de backend. O gateway 
 
 Use os históricos disponíveis de contatos, negociações, acompanhamentos, planejamentos, financeiro, peças e estoque. As ações do RE-HUMAN e as conclusões manuais de tarefas do LYVRA passam a ser registradas a partir da respectiva migração. Na Mentoria entram as alterações financeiras de gestão com autoria e o histórico de agenda, biblioteca, conteúdo, atividades e simulados de perfis da equipe. A função de mentor ou financeiro precisa estar vinculada ao HUB. Os dados dos mentorados ficam fora do relatório. A Central conta eventos de chamados com vínculo de autora e unidade. Dias com registro não equivalem a frequência de trabalho. Não há fechamento mensal neste módulo.
 
-Para validar, rode `npm run build` e `node --test --test-concurrency=2 tests/*.test.cjs`. Os testes locais simulam os papéis, a expiração de acesso, o fim de mês, duas unidades, um serviço indisponível e a revogação.
+Aplique a migração de acesso individual após a de auditoria e antes de atualizar o Hub. Para validar, rode `npm run build` e `node --test --test-concurrency=2 tests/*.test.cjs`. Os testes simulam contas com o mesmo nome, múltiplos vínculos, concessão temporária, revogação, duas unidades e serviço indisponível. O [teste de navegador](../tests/hub-metrics.browser.cjs) usa perfis fictícios em tela de computador e celular. Rode `node tests/hub-metrics.browser.cjs` com Playwright e Chromium disponíveis. Para instalações externas, configure `PLAYWRIGHT_PATH` e `CHROMIUM_PATH`.
 
 
 ### Cobertura das áreas em 28/12/2026
